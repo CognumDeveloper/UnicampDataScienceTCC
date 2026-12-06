@@ -1,0 +1,25 @@
+load_data:
+  dataset_url: "https://engineering.case.edu/sites/default/files"
+  dataset_directory: "data/raw"
+  metadata_directory: "data/raw"
+  metadata_file: "cwru_metadata.csv"
+
+build_data:
+  sensor: "_DE_time" # "_DE_time", "_FE_time" or "_BA_time""
+  frequency: 12000   # 12 kHz (12000) or 48 kHz (48000) - do not mix
+  size: 2048         # Window size
+  overlap: 0.5       # 50% overlap
+
+preprocess_data:
+  preprocess_directory: "data/preprocessed"
+  test_size: 0.25
+  seed: 42
+
+train:
+  learning_rate: 0.001
+  hidden_layer_1_neurons: 64
+  hidden_layer_2_neurons: 32
+  dropout_rate: 0.3
+  epochs: 100
+  batch_size: 32
+  random_seed: 42

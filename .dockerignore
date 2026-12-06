@@ -1,0 +1,10 @@
+# Python
+.git
+ml_classifier.egg-info
+__pycache__
+
+# Data
+data/**/*.csv
+
+# Metrics
+metrics/*.json
