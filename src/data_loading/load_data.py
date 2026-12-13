@@ -145,6 +145,7 @@ def create_metadata_table(filelist) -> pd.DataFrame:
         fault_size_in = 0.0
         load_hp = None
         rpm = None
+        fs_original = 12000 # Sample original frequency (12 Khz)    
         fs = 12000          # Sample frequency (12 Khz)
         or_position = None  # Defect position on the outer race: 3 o'clock, 6 o'clock, or 12 o'clock
 
@@ -171,9 +172,15 @@ def create_metadata_table(filelist) -> pd.DataFrame:
         elif '021' in lower_name: fault_size_in = 0.021
         elif '028' in lower_name: fault_size_in = 0.028
 
+        # fs_original
+        if '48k' in lower_name or 'normal' in lower_name:
+            fs_original = 48000
+        else:
+            fs_original = 12000
+
         # fs (Identifies whether it belongs to the 48k high-sampling category)
         if '48k' in lower_name or 'normal' in lower_name:
-            fs = 48000
+            fs = 12000
 
         # load_hp e rpm
         # 0 HP -> ~1797 RPM | 1 HP -> ~1772 RPM | 2 HP -> ~1750 RPM | 3 HP -> ~1730 RPM
@@ -199,6 +206,7 @@ def create_metadata_table(filelist) -> pd.DataFrame:
             'fault_size_in': fault_size_in,
             'load_hp': load_hp,
             'rpm': rpm,
+            'fs_original' : fs_original,
             'fs': fs,
         }
 
@@ -210,7 +218,7 @@ def create_metadata_table(filelist) -> pd.DataFrame:
         lines.append(data_line)
 
     df_lines = pd.DataFrame(lines)
-    df_lines = df_lines[['file_id', 'fault_type', 'fault_size_in', 'load_hp', 'rpm', 'fs', 'or_position', 'bearing_id']]
+    df_lines = df_lines[['file_id', 'fault_type', 'fault_size_in', 'load_hp', 'rpm', 'fs_original', 'fs', 'or_position', 'bearing_id']]
 
     return df_lines
 
