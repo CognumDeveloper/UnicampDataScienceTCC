@@ -172,7 +172,7 @@ def create_metadata_table(filelist) -> pd.DataFrame:
         elif '028' in lower_name: fault_size_in = 0.028
 
         # fs (Identifies whether it belongs to the 48k high-sampling category)
-        if '48k' in lower_name:
+        if '48k' in lower_name or 'normal' in lower_name:
             fs = 48000
 
         # load_hp e rpm

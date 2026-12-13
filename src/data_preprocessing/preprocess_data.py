@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from scipy.io import loadmat
+from scipy.signal import resample_poly
 
 from config.load_params import load_params
 
@@ -31,7 +32,7 @@ def make_windows(x, size, overlap):
     w = np.stack([x[s:s + size] for s in starts])
     return w, starts
 
-def build_dataset(meta_files):
+def build_dataset(meta_files, frequency):
     
     matlab_directory = params_load_data["dataset_directory"]
     
@@ -42,6 +43,13 @@ def build_dataset(meta_files):
     X_parts, meta_parts = [], []
     for _, r in meta_files.iterrows():
         x = load_signal(filepath=f"{matlab_directory}/{r.file_id}.mat",sensor=sensor)
+
+        logger.info(f"{r.file_id}: {len(x)} samples @ {r.fs} Hz = {len(x)/r.fs:.1f} s")
+
+        factor = int(r.fs // frequency)
+        if factor > 1:
+            x = resample_poly(x, up=1, down=factor)   # 48 kHz -> 12 kHz, with FIR anti-aliasing filter
+
         w, starts = make_windows(x=x, size=window_size, overlap=window_overlap)
 
         m = pd.DataFrame({
@@ -207,7 +215,7 @@ def _frac_test_overlapping(meta, idx_train, idx_test, size):
 
     return hit.mean()
 
-def audit_split(meta, idx_train, idx_test, size, scheme):
+def audit_split(meta, idx_train, idx_test, size, scheme, normal_policy=""):
 
     """
     scheme ("E1", "E2", "E3" and "E4"): 
@@ -236,7 +244,7 @@ def audit_split(meta, idx_train, idx_test, size, scheme):
     res["overlap"] = _frac_test_overlapping(meta, idx_train, idx_test, size)
 
     save_preprocessed_summary(
-        f"\n* Split audit {scheme} | train: {len(idx_train)} windows | "
+        f"\n* Split audit {scheme} {normal_policy} | train: {len(idx_train)} windows | "
         f"test: {len(idx_test)} windows"
     )
 
@@ -306,13 +314,13 @@ def main() -> None:
     frequency = params_build_data["frequency"]
     
     meta_files = pd.read_csv(metadata_filepath)
-    meta_files = meta_files[meta_files.fs == frequency]
+    meta_files = meta_files[meta_files.fs % frequency == 0]
 
     # Build dataset
 
     logger.info("Starting build dataset")
 
-    X, meta = build_dataset(meta_files)
+    X, meta = build_dataset(meta_files=meta_files, frequency=frequency)
 
     save_preprocessed_summary(f"X (shape): {X.shape} \n\nWindows by class:\n{meta['label'].value_counts()}")
 
@@ -363,8 +371,10 @@ def main() -> None:
     e2_idx_train, e2_idx_test = split_by_file(meta=meta, test_size=test_size, seed=seed)
     e3_idx_train, e3_idx_test = split_by_load(meta=meta, train_loads=(0, 1, 2), test_loads=(3,))
     
-    #e4_idx_train, e4_idx_test = split_by_bearing(meta=meta, test_size=test_size, seed=seed, normal_policy="exclude")
-    e4_idx_train, e4_idx_test = split_by_bearing(meta=meta, test_size=test_size, seed=seed, normal_policy="by_file")
+    e4_idx_train, e4_idx_test = split_by_bearing(meta=meta, test_size=test_size, seed=seed, normal_policy="exclude")
+
+    # For data leak demonstration purposes only
+    e4_byFile_idx_train, e4_byFile_idx_test = split_by_bearing(meta=meta, test_size=test_size, seed=seed, normal_policy="by_file")
 
     """
     Audits ANY split (E1 to E4) and measures leakage via four channels:
@@ -385,7 +395,8 @@ def main() -> None:
     audit_split(meta=meta, idx_train=e1_idx_train, idx_test=e1_idx_test, size=window_size, scheme="E1")
     audit_split(meta=meta, idx_train=e2_idx_train, idx_test=e2_idx_test, size=window_size, scheme="E2")
     audit_split(meta=meta, idx_train=e3_idx_train, idx_test=e3_idx_test, size=window_size, scheme="E3")
-    audit_split(meta=meta, idx_train=e4_idx_train, idx_test=e4_idx_test, size=window_size, scheme="E4")
+    audit_split(meta=meta, idx_train=e4_idx_train, idx_test=e4_idx_test, size=window_size, scheme="E4", normal_policy="(exclude)")
+    audit_split(meta=meta, idx_train=e4_byFile_idx_train, idx_test=e4_byFile_idx_test, size=window_size, scheme="E4", normal_policy="(by_file)")
 
     # Normalization and Save preprocessed files
     # Statistics based only on the training set 
