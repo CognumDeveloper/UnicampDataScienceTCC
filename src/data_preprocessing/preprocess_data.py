@@ -182,7 +182,7 @@ def _frac_test_seen(meta, idx_train, idx_test, key):
     shared = meta.loc[idx_test, key].isin(seen)
     return shared.mean(), len(seen & set(meta.loc[idx_test, key]))
 
-def _frac_test_overlapping(meta, idx_train, idx_test, test_size):
+def _frac_test_overlapping(meta, idx_train, idx_test, size):
 
     """
     Fraction of test windows that overlap with any training window from the same file—that is,
@@ -203,11 +203,11 @@ def _frac_test_overlapping(meta, idx_train, idx_test, test_size):
             near.append(arr[j - 1])
         if j < len(arr):
             near.append(arr[j])
-        hit[i] = any(abs(st - n) < test_size for n in near)
+        hit[i] = any(abs(st - n) < size for n in near)
 
     return hit.mean()
 
-def audit_split(meta, idx_train, idx_test, test_size, scheme):
+def audit_split(meta, idx_train, idx_test, size, scheme):
 
     """
     scheme ("E1", "E2", "E3" and "E4"): 
@@ -233,7 +233,7 @@ def audit_split(meta, idx_train, idx_test, test_size, scheme):
     res = {}
     for key in ("file_id", "load_hp", "bearing_id"):
         res[key], _ = _frac_test_seen(meta, idx_train, idx_test, key)
-    res["overlap"] = _frac_test_overlapping(meta, idx_train, idx_test, test_size)
+    res["overlap"] = _frac_test_overlapping(meta, idx_train, idx_test, size)
 
     save_preprocessed_summary(
         f"\n* Split audit {scheme} | train: {len(idx_train)} windows | "
@@ -380,10 +380,12 @@ def main() -> None:
 
     logger.info("Starting audit splits")
 
-    audit_split(meta=meta, idx_train=e1_idx_train, idx_test=e1_idx_test, test_size=test_size, scheme="E1")
-    audit_split(meta=meta, idx_train=e2_idx_train, idx_test=e2_idx_test, test_size=test_size, scheme="E2")
-    audit_split(meta=meta, idx_train=e3_idx_train, idx_test=e3_idx_test, test_size=test_size, scheme="E3")
-    audit_split(meta=meta, idx_train=e4_idx_train, idx_test=e4_idx_test, test_size=test_size, scheme="E4")
+    window_size = params_build_data["size"]
+
+    audit_split(meta=meta, idx_train=e1_idx_train, idx_test=e1_idx_test, size=window_size, scheme="E1")
+    audit_split(meta=meta, idx_train=e2_idx_train, idx_test=e2_idx_test, size=window_size, scheme="E2")
+    audit_split(meta=meta, idx_train=e3_idx_train, idx_test=e3_idx_test, size=window_size, scheme="E3")
+    audit_split(meta=meta, idx_train=e4_idx_train, idx_test=e4_idx_test, size=window_size, scheme="E4")
 
     # Normalization and Save preprocessed files
     # Statistics based only on the training set 

@@ -74,46 +74,46 @@ def list_files_site_cwru_12khz() -> dict:
   matlab_files_name["DEB028_3.mat"] = url + "/3008.mat"
 
   # DE Outer race 0.007 inches centered @6:00
-  matlab_files_name["DEOR@6_007_0.mat"] = url + "/130.mat"
-  matlab_files_name["DEOR@6_007_1.mat"] = url + "/131.mat"
-  matlab_files_name["DEOR@6_007_2.mat"] = url + "/132.mat"
-  matlab_files_name["DEOR@6_007_3.mat"] = url + "/133.mat"
+  matlab_files_name["DEOR007@6_0.mat"] = url + "/130.mat"
+  matlab_files_name["DEOR007@6_1.mat"] = url + "/131.mat"
+  matlab_files_name["DEOR007@6_2.mat"] = url + "/132.mat"
+  matlab_files_name["DEOR007@6_3.mat"] = url + "/133.mat"
 
   # DE Outer race 0.014 inches centered @6:00
-  matlab_files_name["DEOR@6_014_0.mat"] = url + "/197.mat"
-  matlab_files_name["DEOR@6_014_1.mat"] = url + "/198.mat"
-  matlab_files_name["DEOR@6_014_2.mat"] = url + "/199.mat"
-  matlab_files_name["DEOR@6_014_3.mat"] = url + "/200.mat"
+  matlab_files_name["DEOR014@6_0.mat"] = url + "/197.mat"
+  matlab_files_name["DEOR014@6_1.mat"] = url + "/198.mat"
+  matlab_files_name["DEOR014@6_2.mat"] = url + "/199.mat"
+  matlab_files_name["DEOR014@6_3.mat"] = url + "/200.mat"
 
   # DE Outer race 0.021 inches centered @6:00
-  matlab_files_name["DEOR@6_021_0.mat"] = url + "/234.mat"
-  matlab_files_name["DEOR@6_021_1.mat"] = url + "/235.mat"
-  matlab_files_name["DEOR@6_021_2.mat"] = url + "/236.mat"
-  matlab_files_name["DEOR@6_021_3.mat"] = url + "/237.mat"
+  matlab_files_name["DEOR021@6_0.mat"] = url + "/234.mat"
+  matlab_files_name["DEOR021@6_1.mat"] = url + "/235.mat"
+  matlab_files_name["DEOR021@6_2.mat"] = url + "/236.mat"
+  matlab_files_name["DEOR021@6_3.mat"] = url + "/237.mat"
 
   # DE Outer race 0.007 inches centered @3:00
-  matlab_files_name["DEOR@3_007_0.mat"] = url + "/144.mat"
-  matlab_files_name["DEOR@3_007_1.mat"] = url + "/145.mat"
-  matlab_files_name["DEOR@3_007_2.mat"] = url + "/146.mat"
-  matlab_files_name["DEOR@3_007_3.mat"] = url + "/147.mat"
+  matlab_files_name["DEOR007@3_0.mat"] = url + "/144.mat"
+  matlab_files_name["DEOR007@3_1.mat"] = url + "/145.mat"
+  matlab_files_name["DEOR007@3_2.mat"] = url + "/146.mat"
+  matlab_files_name["DEOR007@3_3.mat"] = url + "/147.mat"
 
   # DE Outer race 0.021 inches centered @3:00
-  matlab_files_name["DEOR@3_021_0.mat"] = url + "/246.mat"
-  matlab_files_name["DEOR@3_021_1.mat"] = url + "/247.mat"
-  matlab_files_name["DEOR@3_021_2.mat"] = url + "/248.mat"
-  matlab_files_name["DEOR@3_021_3.mat"] = url + "/249.mat"
+  matlab_files_name["DEOR021@3_0.mat"] = url + "/246.mat"
+  matlab_files_name["DEOR021@3_1.mat"] = url + "/247.mat"
+  matlab_files_name["DEOR021@3_2.mat"] = url + "/248.mat"
+  matlab_files_name["DEOR021@3_3.mat"] = url + "/249.mat"
 
   # DE Outer race 0.007 inches centered @12:00
-  matlab_files_name["DEOR@12_007_0.mat"] = url + "/156.mat"
-  matlab_files_name["DEOR@12_007_1.mat"] = url + "/158.mat"
-  matlab_files_name["DEOR@12_007_2.mat"] = url + "/159.mat"
-  matlab_files_name["DEOR@12_007_3.mat"] = url + "/160.mat"
+  matlab_files_name["DEOR007@12_0.mat"] = url + "/156.mat"
+  matlab_files_name["DEOR007@12_1.mat"] = url + "/158.mat"
+  matlab_files_name["DEOR007@12_2.mat"] = url + "/159.mat"
+  matlab_files_name["DEOR007@12_3.mat"] = url + "/160.mat"
 
   # DE Outer race 0.021 inches centered @12:00
-  matlab_files_name["DEOR@12_021_0.mat"] = url + "/258.mat"
-  matlab_files_name["DEOR@12_021_1.mat"] = url + "/259.mat"
-  matlab_files_name["DEOR@12_021_2.mat"] = url + "/260.mat"
-  matlab_files_name["DEOR@12_021_3.mat"] = url + "/261.mat"
+  matlab_files_name["DEOR021@12_0.mat"] = url + "/258.mat"
+  matlab_files_name["DEOR021@12_1.mat"] = url + "/259.mat"
+  matlab_files_name["DEOR021@12_2.mat"] = url + "/260.mat"
+  matlab_files_name["DEOR021@12_3.mat"] = url + "/261.mat"
 
   return matlab_files_name
 
@@ -173,9 +173,9 @@ def create_metadata_table(filelist) -> pd.DataFrame:
             fault_type = 'OR'
             
             # Identify the fault location on the outer track (3, 6 or 12 hours)
-            if '3' in lower_name: or_position = '3'
-            elif '6' in lower_name: or_position = '6'
-            elif '12' in lower_name: or_position = '12'
+            if '@3' in lower_name: or_position = '@3'
+            elif '@6' in lower_name: or_position = '@6'
+            elif '@12' in lower_name: or_position = '@12'
 
         # fault_size_in (0.007, 0.014, 0.021, 0.028)
         if '007' in lower_name: fault_size_in = 0.007
