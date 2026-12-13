@@ -32,7 +32,7 @@ def make_windows(x, size, overlap):
     w = np.stack([x[s:s + size] for s in starts])
     return w, starts
 
-def build_dataset(meta_files, frequency):
+def build_dataset(meta_files):
     
     matlab_directory = params_load_data["dataset_directory"]
     
@@ -44,9 +44,9 @@ def build_dataset(meta_files, frequency):
     for _, r in meta_files.iterrows():
         x = load_signal(filepath=f"{matlab_directory}/{r.file_id}.mat",sensor=sensor)
 
-        logger.info(f"{r.file_id}: {len(x)} samples @ {r.fs} Hz = {len(x)/r.fs:.1f} s")
+        logger.info(f"{r.file_id}: {len(x)} samples @ {r.fs_original} Hz = {len(x)/r.fs_original:.1f} s")
 
-        factor = int(r.fs // frequency)
+        factor = int(r.fs_original // r.fs)
         if factor > 1:
             x = resample_poly(x, up=1, down=factor)   # 48 kHz -> 12 kHz, with FIR anti-aliasing filter
 
@@ -320,7 +320,7 @@ def main() -> None:
 
     logger.info("Starting build dataset")
 
-    X, meta = build_dataset(meta_files=meta_files, frequency=frequency)
+    X, meta = build_dataset(meta_files=meta_files)
 
     save_preprocessed_summary(f"X (shape): {X.shape} \n\nWindows by class:\n{meta['label'].value_counts()}")
 
