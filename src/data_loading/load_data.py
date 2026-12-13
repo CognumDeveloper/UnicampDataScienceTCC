@@ -43,12 +43,6 @@ def list_files_site_cwru_12khz() -> dict:
   matlab_files_name["DEIR021_2.mat"] = url + "/211.mat"
   matlab_files_name["DEIR021_3.mat"] = url + "/212.mat"
 
-  # DE Inner Race 0.028 inches
-  matlab_files_name["DEIR028_0.mat"] = url + "/3001.mat"
-  matlab_files_name["DEIR028_1.mat"] = url + "/3002.mat"
-  matlab_files_name["DEIR028_2.mat"] = url + "/3003.mat"
-  matlab_files_name["DEIR028_3.mat"] = url + "/3004.mat"
-
   # DE Ball 0.007 inches
   matlab_files_name["DEB007_0.mat"] = url + "/118.mat"
   matlab_files_name["DEB007_1.mat"] = url + "/119.mat"
@@ -66,12 +60,6 @@ def list_files_site_cwru_12khz() -> dict:
   matlab_files_name["DEB021_1.mat"] = url + "/223.mat"
   matlab_files_name["DEB021_2.mat"] = url + "/224.mat"
   matlab_files_name["DEB021_3.mat"] = url + "/225.mat"
-
-  # DE Ball 0.028 inches
-  matlab_files_name["DEB028_0.mat"] = url + "/3005.mat"
-  matlab_files_name["DEB028_1.mat"] = url + "/3006.mat"
-  matlab_files_name["DEB028_2.mat"] = url + "/3007.mat"
-  matlab_files_name["DEB028_3.mat"] = url + "/3008.mat"
 
   # DE Outer race 0.007 inches centered @6:00
   matlab_files_name["DEOR007@6_0.mat"] = url + "/130.mat"

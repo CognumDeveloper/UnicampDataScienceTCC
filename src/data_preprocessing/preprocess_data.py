@@ -269,7 +269,7 @@ def audit_split(meta, idx_train, idx_test, size, scheme):
         save_preprocessed_summary(message)
 
     if problems:
-        msg = f"\n  Warning! UNEXPECTED LEAK in {problems}"
+        msg = f"\n  Warning! Leakage due to construction in {problems}"
         save_preprocessed_summary(msg)
 
     return res
