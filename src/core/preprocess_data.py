@@ -9,13 +9,12 @@ import pandas as pd
 from scipy.io import loadmat
 from scipy.signal import resample_poly
 
-from config.load_params import load_params
+from src.tools.load_params import load_params
 
-logger = logging.getLogger("src.data_preprocessing.preprocess_data")
+logger = logging.getLogger("src.core.preprocess_data")
 
-params_load_data = load_params("load_data")
-params_build_data = load_params("build_data")
-params_preprocess_data = load_params("preprocess_data")
+params = load_params("general")
+
 
 def load_signal(filepath, sensor):
     
@@ -23,6 +22,7 @@ def load_signal(filepath, sensor):
     m = loadmat(filepath)
     key = next(k for k in m if k.endswith(sensor))
     return m[key].ravel()
+
 
 def make_windows(x, size, overlap):
 
@@ -32,13 +32,14 @@ def make_windows(x, size, overlap):
     w = np.stack([x[s:s + size] for s in starts])
     return w, starts
 
+
 def build_dataset(meta_files):
     
-    matlab_directory = params_load_data["dataset_directory"]
+    matlab_directory = params["load_data"]["dataset_directory"]
     
-    sensor = params_build_data["sensor"]
-    window_size = params_build_data["size"]
-    window_overlap = params_build_data["overlap"]
+    sensor = params["build_data"]["sensor"]
+    window_size = params["build_data"]["size"]
+    window_overlap = params["build_data"]["overlap"]
 
     X_parts, meta_parts = [], []
     for _, r in meta_files.iterrows():
@@ -72,6 +73,7 @@ def build_dataset(meta_files):
     assert len(X) == len(meta)
     return X, meta
 
+
 def split_by_window(meta, test_size, seed):
 
     # (E1) Random by window
@@ -88,6 +90,7 @@ def split_by_window(meta, test_size, seed):
     is_test[np.asarray(idx_test, dtype=int)] = True
     return np.where(~is_test)[0], np.where(is_test)[0]
 
+
 def split_by_file(meta, test_size, seed):
 
     # (E2) Separate entire FILES into training and testing sets, for each class
@@ -102,6 +105,7 @@ def split_by_file(meta, test_size, seed):
 
     is_test = meta["file_id"].isin(test_files).to_numpy()
     return np.where(~is_test)[0], np.where(is_test)[0]
+
 
 def split_by_load(meta, train_loads=(0, 1, 2), test_loads=(3,)):
 
@@ -180,6 +184,7 @@ def split_by_bearing(meta, test_size, seed, normal_policy):
 
     return idx_train, idx_test
 
+
 def _frac_test_seen(meta, idx_train, idx_test, key):
 
     """
@@ -189,6 +194,7 @@ def _frac_test_seen(meta, idx_train, idx_test, key):
     seen = set(meta.loc[idx_train, key])
     shared = meta.loc[idx_test, key].isin(seen)
     return shared.mean(), len(seen & set(meta.loc[idx_test, key]))
+
 
 def _frac_test_overlapping(meta, idx_train, idx_test, size):
 
@@ -215,7 +221,8 @@ def _frac_test_overlapping(meta, idx_train, idx_test, size):
 
     return hit.mean()
 
-def audit_split(meta, idx_train, idx_test, size, scheme, normal_policy=""):
+
+def audit_split(dir, meta, idx_train, idx_test, size, scheme, normal_policy=""):
 
     """
     scheme ("E1", "E2", "E3" and "E4"): 
@@ -243,7 +250,7 @@ def audit_split(meta, idx_train, idx_test, size, scheme, normal_policy=""):
         res[key], _ = _frac_test_seen(meta, idx_train, idx_test, key)
     res["overlap"] = _frac_test_overlapping(meta, idx_train, idx_test, size)
 
-    save_preprocessed_summary(
+    save_preprocessed_summary(dir, 
         f"\n* Split audit {scheme} {normal_policy} | train: {len(idx_train)} windows | "
         f"test: {len(idx_test)} windows"
     )
@@ -274,44 +281,47 @@ def audit_split(meta, idx_train, idx_test, size, scheme, normal_policy=""):
 
         message = f"  {via:<11}: {frac:6.1%} from the test windows{status}"
 
-        save_preprocessed_summary(message)
+        save_preprocessed_summary(dir, message)
 
     if problems:
         msg = f"\n  Warning! Leakage due to construction in {problems}"
-        save_preprocessed_summary(msg)
+        save_preprocessed_summary(dir, msg)
 
     return res
 
-def save_preprocessed_summary(message):
 
-    preprocess_directory = Path(params_preprocess_data["preprocess_directory"])
-    filepath = preprocess_directory / "preprocessed_summary.txt"
-    filepath.parent.mkdir(parents=True, exist_ok=True)
+def save_preprocessed_summary(dir, message):
+
+    filepath = dir / "preprocessed_summary.txt"
 
     with filepath.open("a", encoding="utf-8") as summary_file:
         summary_file.write(f"{message}\n")
 
-def delete_preprocessed_summary():
 
-    preprocess_directory = Path(params_preprocess_data["preprocess_directory"])
-    filepath = preprocess_directory / "preprocessed_summary.txt"
+def delete_preprocessed_summary(dir):
+
+    filepath = dir / "preprocessed_summary.txt"
 
     if filepath.exists():
         filepath.unlink()
+
 
 def main() -> None:
 
     logger.info("Starting dataset preprocessing")
 
-    delete_preprocessed_summary()
+    preprocess_directory = Path(params["preprocess_data"]["preprocess_directory"])
+    preprocess_directory.mkdir(parents=True, exist_ok=True)
+
+    delete_preprocessed_summary(preprocess_directory)
     
     # Load data
 
-    metadata_directory = params_load_data["metadata_directory"]
-    metadata_file = params_load_data["metadata_file"]
+    metadata_directory = params["load_data"]["metadata_directory"]
+    metadata_file = params["load_data"]["metadata_file"]
     metadata_filepath = os.path.join(metadata_directory, metadata_file)
     
-    frequency = params_build_data["frequency"]
+    frequency = params["build_data"]["frequency"]
     
     meta_files = pd.read_csv(metadata_filepath)
     meta_files = meta_files[meta_files.fs % frequency == 0]
@@ -322,7 +332,9 @@ def main() -> None:
 
     X, meta = build_dataset(meta_files=meta_files)
 
-    save_preprocessed_summary(f"X (shape): {X.shape} \n\nWindows by class:\n{meta['label'].value_counts()}")
+    save_preprocessed_summary(preprocess_directory,
+        f"X (shape): {X.shape} \n\nWindows by class:\n{meta['label'].value_counts()}"
+    )
 
     """
     Splits
@@ -364,8 +376,8 @@ def main() -> None:
 
     logger.info("Starting splits")
 
-    seed = params_preprocess_data["seed"]
-    test_size = params_preprocess_data["test_size"]
+    seed = params["preprocess_data"]["seed"]
+    test_size = params["preprocess_data"]["test_size"]
     
     e1_idx_train, e1_idx_test = split_by_window(meta=meta, test_size=test_size, seed=seed)
     e2_idx_train, e2_idx_test = split_by_file(meta=meta, test_size=test_size, seed=seed)
@@ -390,13 +402,13 @@ def main() -> None:
 
     logger.info("Starting audit splits")
 
-    window_size = params_build_data["size"]
+    window_size = params["build_data"]["size"]
 
-    audit_split(meta=meta, idx_train=e1_idx_train, idx_test=e1_idx_test, size=window_size, scheme="E1")
-    audit_split(meta=meta, idx_train=e2_idx_train, idx_test=e2_idx_test, size=window_size, scheme="E2")
-    audit_split(meta=meta, idx_train=e3_idx_train, idx_test=e3_idx_test, size=window_size, scheme="E3")
-    audit_split(meta=meta, idx_train=e4_idx_train, idx_test=e4_idx_test, size=window_size, scheme="E4", normal_policy="(exclude)")
-    audit_split(meta=meta, idx_train=e4_byFile_idx_train, idx_test=e4_byFile_idx_test, size=window_size, scheme="E4", normal_policy="(by_file)")
+    audit_split(dir=preprocess_directory, meta=meta, idx_train=e1_idx_train, idx_test=e1_idx_test, size=window_size, scheme="E1")
+    audit_split(dir=preprocess_directory, meta=meta, idx_train=e2_idx_train, idx_test=e2_idx_test, size=window_size, scheme="E2")
+    audit_split(dir=preprocess_directory, meta=meta, idx_train=e3_idx_train, idx_test=e3_idx_test, size=window_size, scheme="E3")
+    audit_split(dir=preprocess_directory, meta=meta, idx_train=e4_idx_train, idx_test=e4_idx_test, size=window_size, scheme="E4", normal_policy="(exclude)")
+    audit_split(dir=preprocess_directory, meta=meta, idx_train=e4_byFile_idx_train, idx_test=e4_byFile_idx_test, size=window_size, scheme="E4", normal_policy="(by_file)")
 
     # Normalization and Save preprocessed files
     # Statistics based only on the training set 
@@ -404,10 +416,7 @@ def main() -> None:
 
     logger.info("Normalization and save preprocessed files")
 
-    preprocess_directory = Path(params_preprocess_data["preprocess_directory"])
-    preprocess_directory.mkdir(parents=True, exist_ok=True)
-
-    # X.npy -> (N_total, SIZE) - raw windows
+      # X.npy -> (N_total, SIZE) - raw windows
     np.save(preprocess_directory / "X.npy", X)
 
     # meta.parquet -> (N_total, k) - metadata aligned line-by-line with X
@@ -450,6 +459,7 @@ def main() -> None:
     np.save(preprocess_directory / "e4_idx_test.npy", e4_idx_test)
 
     logger.info("Dataset preprocessing completed!")
+
 
 if __name__ == "__main__":
     main()

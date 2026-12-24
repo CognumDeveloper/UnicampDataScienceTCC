@@ -1,25 +1,62 @@
-load_data:
-  dataset_url: "https://engineering.case.edu/sites/default/files"
-  dataset_directory: "data/raw"
-  metadata_directory: "data/raw"
-  metadata_file: "cwru_metadata.csv"
+general:
+  
+  load_data:
+    dataset_url: "https://engineering.case.edu/sites/default/files"
+    dataset_directory: "data/raw"
+    metadata_directory: "data/raw"
+    metadata_file: "cwru_metadata.csv"
 
-build_data:
-  sensor: "_DE_time" # "_DE_time", "_FE_time" or "_BA_time""
-  frequency: 12000   # 12 kHz (12000) or 48 kHz (48000) - do not mix
-  size: 2048         # Window size
-  overlap: 0.5       # 50% overlap
+  build_data:
+    sensor: "_DE_time" # "_DE_time", "_FE_time" or "_BA_time""
+    frequency: 12000   # 12 kHz (12000) or 48 kHz (48000) - do not mix
+    size: 2048         # Window size
+    overlap: 0.5       # 50% overlap
 
-preprocess_data:
-  preprocess_directory: "data/preprocessed"
-  test_size: 0.25
-  seed: 42
+  preprocess_data:
+    preprocess_directory: "data/preprocessed"
+    test_size: 0.25
+    seed: 42
 
-train:
-  learning_rate: 0.001
-  hidden_layer_1_neurons: 64
-  hidden_layer_2_neurons: 32
-  dropout_rate: 0.3
-  epochs: 100
-  batch_size: 32
-  random_seed: 42
+  train:
+    processed_directory: "data/processed"
+    schemes: [E1, E2, E3, E4]               # E4 = política exclude (sem Normal), como na seção Dados
+    seeds: [42, 43, 44, 45, 46]             # >= 5; as mesmas sementes valem para todos os modelos 
+    models: [M1, M2]
+
+    # A partição (E1-E4) e a normalização vêm de preprocess_data.py (e{n}_idx_*.npy, e{n}_X_norm.npy).
+    # A semente varia: validação interna, balanceamento do treino e inicialização dos modelos.
+    balance_train: true                     # limita janelas por classe no treino (min das classes)
+    max_per_class: null                     # teto adicional opcional
+
+    validation_size: 0.15
+
+    learning_rate: 0.001
+    hidden_layer_1_neurons: 64
+    hidden_layer_2_neurons: 32
+    dropout_rate: 0.3
+    epochs: 100
+    batch_size: 32
+    random_seed: 42
+
+  m1_random_forest:
+    n_estimators: 200
+    max_depth: null
+    min_samples_leaf: 1
+    max_features: sqrt
+    n_bands: 8                      # bandas lineares de FFT de 0 a fs/2
+    n_jobs: -1
+
+  m2_cnn1d:
+    learning_rate: 0.001
+    dense_units: [64, 32]
+    dropout: 0.3
+    epochs: 100
+    batch_size: 32
+    early_stopping_patience: 15     # monitora val_loss (validação interna, nunca o teste)
+    first_kernel: 64
+    first_stride: 16
+    filters: [16, 32, 64, 64, 64]
+    deterministic_ops: false        # true = tf.config.experimental.enable_op_determinism() (mais lento)  
+
+  artifacts:
+    artifacts_directory: "artifacts"

@@ -7,15 +7,16 @@ from pathlib import Path
 
 import pandas as pd
 
-from config.load_params import load_params
+from src.tools.load_params import load_params
 
-logger = logging.getLogger("src.data_loading.load_data")
+logger = logging.getLogger("src.load_data")
 
-params = load_params("load_data")
+params = load_params("general")
+
 
 def list_files_site_cwru_12khz() -> dict:
 
-  url = params["dataset_url"]
+  url = params["load_data"]["dataset_url"]
 
   matlab_files_name = {}
 
@@ -105,6 +106,7 @@ def list_files_site_cwru_12khz() -> dict:
 
   return matlab_files_name
 
+
 def test_active_link(url, filename) -> bool:
 
     active_link = False
@@ -125,12 +127,14 @@ def test_active_link(url, filename) -> bool:
 
     return active_link
 
+
 def download_file(url, filename, directory):
     
     os.makedirs(directory, exist_ok=True)
     filepath = os.path.join(directory, filename)
     urllib.request.urlretrieve(url, filepath)
     logger.info(f"File {filepath} downloaded successfully!")
+
 
 def create_metadata_table(filelist) -> pd.DataFrame:
     
@@ -222,11 +226,12 @@ def create_metadata_table(filelist) -> pd.DataFrame:
 
     return df_lines
 
+
 def main() -> None:
 
     # Download dataset
 
-    dataset_directory = params["dataset_directory"]
+    dataset_directory = params["load_data"]["dataset_directory"]
 
     logger.info(f"Download started into directory: {dataset_directory}")
 
@@ -240,9 +245,9 @@ def main() -> None:
 
     # Create metadata files
 
-    metadata_directory = Path(params["metadata_directory"])
+    metadata_directory = Path(params["load_data"]["metadata_directory"])
 
-    metadata_file = params["metadata_file"]
+    metadata_file = params["load_data"]["metadata_file"]
 
     logger.info(f"Create metadata file {metadata_file} started into directory: {metadata_directory}")
     
@@ -257,6 +262,7 @@ def main() -> None:
         logger.info("Create metadata completed!")
     else:
         logger.info("Metadata was not created!")
+
 
 if __name__ == "__main__":
     main()
