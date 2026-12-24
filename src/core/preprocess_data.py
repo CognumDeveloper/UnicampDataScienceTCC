@@ -1,5 +1,7 @@
 import logging
 
+import hashlib 
+import json
 import os
 from pathlib import Path
 
@@ -222,7 +224,7 @@ def _frac_test_overlapping(meta, idx_train, idx_test, size):
     return hit.mean()
 
 
-def audit_split(dir, meta, idx_train, idx_test, size, scheme, normal_policy=""):
+def audit_split(dir, meta, idx_train, idx_test, size, scheme, normal_policy="", seed=None):
 
     """
     scheme ("E1", "E2", "E3" and "E4"): 
@@ -250,8 +252,8 @@ def audit_split(dir, meta, idx_train, idx_test, size, scheme, normal_policy=""):
         res[key], _ = _frac_test_seen(meta, idx_train, idx_test, key)
     res["overlap"] = _frac_test_overlapping(meta, idx_train, idx_test, size)
 
-    save_preprocessed_summary(dir, 
-        f"\n* Split audit {scheme} {normal_policy} | train: {len(idx_train)} windows | "
+    save_preprocessed_summary(dir,
+        f"\n* Split audit {scheme} {normal_policy} | seed {seed} | train: {len(idx_train)} windows | "
         f"test: {len(idx_test)} windows"
     )
 
@@ -373,91 +375,70 @@ def main() -> None:
            Test both hypotheses and demonstrate the unexpected leakage 
            that occurs when normal_policy = "by_file"
     """
-
+    
     logger.info("Starting splits")
 
-    seed = params["preprocess_data"]["seed"]
+    seeds = params["preprocess_data"]["seeds"]
     test_size = params["preprocess_data"]["test_size"]
-    
-    e1_idx_train, e1_idx_test = split_by_window(meta=meta, test_size=test_size, seed=seed)
-    e2_idx_train, e2_idx_test = split_by_file(meta=meta, test_size=test_size, seed=seed)
-    e3_idx_train, e3_idx_test = split_by_load(meta=meta, train_loads=(0, 1, 2), test_loads=(3,))
-    
-    e4_idx_train, e4_idx_test = split_by_bearing(meta=meta, test_size=test_size, seed=seed, normal_policy="exclude")
-
-    # For data leak demonstration purposes only
-    e4_byFile_idx_train, e4_byFile_idx_test = split_by_bearing(meta=meta, test_size=test_size, seed=seed, normal_policy="by_file")
-
-    """
-    Audits ANY split (E1 to E4) and measures leakage via four channels:
-    
-    file_id    : test windows originating from a file that is also present in the training set
-    load_hp    : test windows with a load condition that is also present in the training set
-    bearing_id : test windows from a bearing that is also present in the training set
-    overlap    : test windows that share signal samples with a training window 
-                   from the same file (50% overlap)
-
-    Each number represents the fraction of TEST windows affected (0% = no leakage).    
-    """
-
-    logger.info("Starting audit splits")
-
     window_size = params["build_data"]["size"]
 
-    audit_split(dir=preprocess_directory, meta=meta, idx_train=e1_idx_train, idx_test=e1_idx_test, size=window_size, scheme="E1")
-    audit_split(dir=preprocess_directory, meta=meta, idx_train=e2_idx_train, idx_test=e2_idx_test, size=window_size, scheme="E2")
-    audit_split(dir=preprocess_directory, meta=meta, idx_train=e3_idx_train, idx_test=e3_idx_test, size=window_size, scheme="E3")
-    audit_split(dir=preprocess_directory, meta=meta, idx_train=e4_idx_train, idx_test=e4_idx_test, size=window_size, scheme="E4", normal_policy="(exclude)")
-    audit_split(dir=preprocess_directory, meta=meta, idx_train=e4_byFile_idx_train, idx_test=e4_byFile_idx_test, size=window_size, scheme="E4", normal_policy="(by_file)")
-
-    # Normalization and Save preprocessed files
-    # Statistics based only on the training set 
-    # (prevents information leakage from the test set)
-
-    logger.info("Normalization and save preprocessed files")
-
-      # X.npy -> (N_total, SIZE) - raw windows
     np.save(preprocess_directory / "X.npy", X)
-
-    # meta.parquet -> (N_total, k) - metadata aligned line-by-line with X
     meta.to_parquet(preprocess_directory / "meta.parquet")
 
-    # X_norm_e1.npy -> (N_total, SIZE)   - windows standardized for E1
-    # idx_train_e1.npy / idx_test_e1.npy - split indices for E1
-    e1_mu, e1_sigma = X[e1_idx_train].mean(), X[e1_idx_train].std()
-    e1_X_norm = (X - e1_mu) / e1_sigma
+    audit_rows = []
+    test_hashes = {}    # (scheme, test hash) -> seed, to detect repeated partitions
 
-    np.save(preprocess_directory / "e1_X_norm.npy", e1_X_norm)
-    np.save(preprocess_directory / "e1_idx_train.npy", e1_idx_train)
-    np.save(preprocess_directory / "e1_idx_test.npy", e1_idx_test)
+    for seed in seeds:
 
-    # X_norm_e2.npy -> (N_total, SIZE)   - windows standardized for E2
-    # idx_train_e2.npy / idx_test_e2.npy - split indices for E2
-    e2_mu, e2_sigma = X[e2_idx_train].mean(), X[e2_idx_train].std()
-    e2_X_norm = (X - e2_mu) / e2_sigma
+        logger.info(f"Splits and audit (seed={seed})")
 
-    np.save(preprocess_directory / "e2_X_norm.npy", e2_X_norm)
-    np.save(preprocess_directory / "e2_idx_train.npy", e2_idx_train)
-    np.save(preprocess_directory / "e2_idx_test.npy", e2_idx_test)
+        seed_directory = preprocess_directory / f"seed_{seed}"
+        seed_directory.mkdir(parents=True, exist_ok=True)
 
-    # X_norm_e3.npy -> (N_total, SIZE)   - windows standardized for E3
-    # idx_train_e3.npy / idx_test_e3.npy - split indices for E3
-    e3_mu, e3_sigma = X[e3_idx_train].mean(), X[e3_idx_train].std()
-    e3_X_norm = (X - e3_mu) / e3_sigma
+        splits = {
+            "E1": split_by_window(meta=meta, test_size=test_size, seed=seed),
+            "E2": split_by_file(meta=meta, test_size=test_size, seed=seed),
+            "E3": split_by_load(meta=meta, train_loads=(0, 1, 2), test_loads=(3,)),   # deterministic
+            "E4": split_by_bearing(meta=meta, test_size=test_size, seed=seed, normal_policy="exclude"),
+        }
 
-    np.save(preprocess_directory / "e3_X_norm.npy", e3_X_norm)
-    np.save(preprocess_directory / "e3_idx_train.npy", e3_idx_train)
-    np.save(preprocess_directory / "e3_idx_test.npy", e3_idx_test)
+        # Only to demonstrate the leakage (not saved, not used to train)
+        e4_byFile = split_by_bearing(meta=meta, test_size=test_size, seed=seed, normal_policy="by_file")
 
-    # X_norm_e4.npy -> (N_total, SIZE)   - windows standardized for E4
-    # idx_train_e4.npy / idx_test_e4.npy - split indices for E4
-    e4_mu, e4_sigma = X[e4_idx_train].mean(), X[e4_idx_train].std()
-    e4_X_norm = (X - e4_mu) / e4_sigma
+        # Audit
+        for scheme, (idx_train, idx_test) in splits.items():
+            policy = "(exclude)" if scheme == "E4" else ""
+            res = audit_split(dir=preprocess_directory, meta=meta, idx_train=idx_train, idx_test=idx_test,
+                              size=window_size, scheme=scheme, normal_policy=policy, seed=seed)
+            audit_rows.append({"scheme": scheme, "policy": policy.strip("()"), "seed": seed,
+                               "n_train": len(idx_train), "n_test": len(idx_test), **res})
 
-    np.save(preprocess_directory / "e4_X_norm.npy", e4_X_norm)
-    np.save(preprocess_directory / "e4_idx_train.npy", e4_idx_train)
-    np.save(preprocess_directory / "e4_idx_test.npy", e4_idx_test)
+        res = audit_split(dir=preprocess_directory, meta=meta, idx_train=e4_byFile[0], idx_test=e4_byFile[1],
+                          size=window_size, scheme="E4", normal_policy="(by_file)", seed=seed)
+        
+        audit_rows.append({"scheme": "E4", "policy": "by_file", "seed": seed,
+                           "n_train": len(e4_byFile[0]), "n_test": len(e4_byFile[1]), **res})
 
+        # Normalization (train-only statistics) and save
+        norm = {}
+        for scheme, (idx_train, idx_test) in splits.items():
+            n = scheme[1]
+            norm[scheme] = {"mu": float(X[idx_train].mean(dtype=np.float64)),
+                            "sigma": float(X[idx_train].std(dtype=np.float64))}
+
+            np.save(seed_directory / f"e{n}_idx_train.npy", idx_train)
+            np.save(seed_directory / f"e{n}_idx_test.npy", idx_test)
+
+            h = hashlib.sha1(np.ascontiguousarray(idx_test)).hexdigest()[:12]
+            if scheme != "E3" and (scheme, h) in test_hashes:
+                logger.warning(f"{scheme}: seeds {test_hashes[(scheme, h)]} and {seed} produced the same test set")
+            test_hashes[(scheme, h)] = seed
+
+        (seed_directory / "norm.json").write_text(json.dumps(norm, indent=1))
+
+    # Table with leakage per scheme/seed (mean ± std computed)
+    pd.DataFrame(audit_rows).to_csv(preprocess_directory / "audit_summary.csv", index=False)
+    
     logger.info("Dataset preprocessing completed!")
 
 

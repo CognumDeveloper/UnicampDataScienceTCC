@@ -12,6 +12,8 @@ import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split
 
+import json
+from pathlib import Path
 
 @dataclass
 class Split:
@@ -53,8 +55,8 @@ def load_saved_split(meta: pd.DataFrame, data_dir, scheme: str, seed: int) -> Sp
 
     from pathlib import Path
     n = scheme[1]
-    tr = np.load(Path(data_dir) / f"e{n}_idx_train.npy")
-    te = np.load(Path(data_dir) / f"e{n}_idx_test.npy")
+    tr = np.load(Path(data_dir) / f"seed_{seed}" / f"e{n}_idx_train.npy")
+    te = np.load(Path(data_dir) / f"seed_{seed}" / f"e{n}_idx_test.npy")
     classes = sorted(meta["label"].iloc[np.concatenate([tr, te])].unique(), key=str)
     return Split(scheme, seed, np.sort(tr), np.sort(te), classes=classes)
 
@@ -122,3 +124,29 @@ def audit_split(meta: pd.DataFrame, train: np.ndarray, test: np.ndarray, window:
         hit[i] = any(abs(s - a) < window for a in near)
     out["leak_overlap"] = float(hit.mean())
     return out
+
+
+def prepare_run(dir: Path, meta: pd.DataFrame, X_raw: np.ndarray, scheme: str, val_size: float, seed: int):
+
+    """
+    Lê a partição e a X normalizada gravadas por preprocess_data.py (e{n}_idx_*.npy, e{n}_X_norm.npy).
+    A semente só afeta a validação interna, o balanceamento do treino e a inicialização dos modelos.
+    """
+
+    split = load_saved_split(meta, dir, scheme, seed)
+    norm = json.loads((dir / f"seed_{seed}" / "norm.json").read_text())[scheme]
+    get = lambda idx: ((X_raw[idx] - norm["mu"]) / norm["sigma"]).astype(np.float32)
+
+    fit, val = split_validation(meta, split, val_size, seed)
+    fit = balance_train(meta, fit, seed, None)
+    split.fit, split.val = fit, val
+
+    cls_index = {c: i for i, c in enumerate(split.classes)}
+    enc = lambda idx: meta["label"].iloc[idx].map(cls_index).to_numpy().astype(np.int64)
+    data = {
+        "Xfit": get(split.fit), "yfit": enc(split.fit),
+        "Xval": get(split.val), "yval": enc(split.val),
+        "Xtest": get(split.test), "ytest": enc(split.test),
+    }
+
+    return split, data

@@ -29,7 +29,18 @@ from src.components.models import RUNNERS                                       
 from src.components.splits import audit_split, balance_train, load_saved_split, split_validation  # noqa: E402
 
 
+def load_m1(features_dir, run_name: str, scheme: str, seed: int) -> dict:
+    z = np.load(Path(features_dir) / run_name / scheme / f"seed_{seed}" / "m1_features.npz")
+    return {k: z[k] for k in z.files}
+
+
+def load_m2(features_dir, run_name: str, scheme: str, seed: int) -> dict:
+    z = np.load(Path(features_dir) / run_name / scheme / f"seed_{seed}" / "m2_inputs.npz")
+    return {k: z[k] for k in z.files}
+
+
 def run_all(cfg: dict, schemes, models, seeds, out_dir: Path):
+    
     d = Path(cfg["data"]["dir"])
     meta = pd.read_parquet(d / "meta.parquet").reset_index(drop=True)
     (out_dir / "runs").mkdir(parents=True, exist_ok=True)
@@ -38,11 +49,19 @@ def run_all(cfg: dict, schemes, models, seeds, out_dir: Path):
     for scheme in schemes:
         for seed in seeds:
             todo = [m for m in models if not (out_dir / "runs" / f"{scheme}_{m}_s{seed}.json").exists()]
+            
             if not todo:
                 continue
-            split, data = prepare_run(cfg, meta, scheme, seed)
-            leak = audit_split(meta, split.train, split.test, cfg["data"]["window_size"])
-            n_cls = len(split.classes)
+            
+            z = np.load(artifacts_directory / scheme / f"seed_{seed}" / "split.npz")
+            m1 = load_m1(artifacts_directory, scheme, seed)      # F_fit, F_val, F_test, y_*
+            m2 = load_m2(artifacts_directory, scheme, seed)      # X_fit, X_val, X_test, y_*
+            classes, idx_train, idx_test = list(z["classes"]), z["idx_train"], z["idx_test"]
+
+            leak = audit_split(meta, idx_train, idx_test, window_size)
+            n_cls = len(classes)
+            y_true = z["y_test"]
+
             for m in todo:
                 t0 = time.time()
                 kw = dict(Xfit=data["Xfit"], yfit=data["yfit"], Xtest=data["Xtest"], n_classes=n_cls,
@@ -123,6 +142,7 @@ def _plot_confusions(df: pd.DataFrame, out_dir: Path):
             ax.set_title(f"{s} · {m}", fontsize=10)
             if j == 0: ax.set_ylabel("verdadeira")
             if i == len(models) - 1: ax.set_xlabel("prevista")
+    
     fig.tight_layout(); fig.savefig(out_dir / "confusion_matrices.png", dpi=200); plt.close(fig)
 
 

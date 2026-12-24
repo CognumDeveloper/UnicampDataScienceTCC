@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 
 from src.components.features import extract_features, feature_names
-from src.components.splits import (Split, balance_train, load_saved_split, split_validation)
+from src.components.splits import (Split, prepare_run)
 
 from src.tools.load_params import load_params
 
@@ -58,36 +58,9 @@ def check_run(split, data, F: dict) -> None:
         assert np.isfinite(data[f"X{part}"]).all(), f"X não finita em {part}"
 
 
-def prepare_run(preprocess_directory: Path, meta: pd.DataFrame, X_raw: np.ndarray, scheme: str, seed: int):
-
-    """
-    Lê a partição e a X normalizada gravadas por preprocess_data.py (e{n}_idx_*.npy, e{n}_X_norm.npy).
-    A semente só afeta a validação interna, o balanceamento do treino e a inicialização dos modelos.
-    """
-
-    split = load_saved_split(meta, preprocess_directory, scheme, seed)
-    Xn = np.load(preprocess_directory / f"e{scheme[1]}_X_norm.npy", mmap_mode="r")
-    assert len(Xn) == len(meta), f"e{scheme[1]}_X_norm.npy e meta.parquet têm tamanhos diferentes"
-    get = lambda idx: np.asarray(Xn[idx], dtype=np.float32)   # noqa: E731
-
-    fit, val = split_validation(meta, split, params["train"]["validation_size"], seed)
-    if params["train"]["balance_train"]:
-        fit = balance_train(meta, fit, seed, params["train"]["max_per_class"])
-    split.fit, split.val = fit, val
-
-    cls_index = {c: i for i, c in enumerate(split.classes)}
-    enc = lambda idx: meta["label"].iloc[idx].map(cls_index).to_numpy().astype(np.int64)   # noqa: E731
-    data = {
-        "Xfit": get(split.fit), "yfit": enc(split.fit),
-        "Xval": get(split.val), "yval": enc(split.val),
-        "Xtest": get(split.test), "ytest": enc(split.test),
-    }
-    return split, data
-
-
-def make_feature_engineering(meta, X_raw, scheme: str, seed: int, preprocess_directory: Path, artifacts_directory: Path) -> list[dict]:
+def make_feature_engineering(meta, X_raw, scheme: str, val_size: float, seed: int, preprocess_directory: Path, artifacts_directory: Path) -> list[dict]:
     
-    split, data = prepare_run(preprocess_directory, meta, X_raw, scheme, seed)
+    split, data = prepare_run(preprocess_directory, meta, X_raw, scheme, val_size, seed)
     nb = params["m1_random_forest"]["n_bands"]
     names = feature_names(nb)
     F = {p: extract_features(data[f"X{p}"], nb) for p in ("fit", "val", "test")}
@@ -129,17 +102,6 @@ def make_feature_engineering(meta, X_raw, scheme: str, seed: int, preprocess_dir
     return rows
 
 
-#@@@@@ REVISAR leitura (para os próximos passos)
-def load_m1(features_dir, run_name: str, scheme: str, seed: int) -> dict:
-    z = np.load(Path(features_dir) / run_name / scheme / f"seed_{seed}" / "m1_features.npz")
-    return {k: z[k] for k in z.files}
-
-
-def load_m2(features_dir, run_name: str, scheme: str, seed: int) -> dict:
-    z = np.load(Path(features_dir) / run_name / scheme / f"seed_{seed}" / "m2_inputs.npz")
-    return {k: z[k] for k in z.files}
-
-
 def main():
 
     logger.info("starting feature engineering")
@@ -156,7 +118,7 @@ def main():
     X_raw = np.load(preprocess_directory / "X.npy")
     assert len(meta) == len(X_raw), "X.npy e meta.parquet têm tamanhos diferentes"
 
-    schemes, seeds = params["train"]["schemes"], params["train"]["seeds"]
+    schemes, seeds, val_size = params["train"]["schemes"], params["train"]["seeds"], params["train"]["validation_size"]
     
     summary, manifests = [], []
     
@@ -164,16 +126,16 @@ def main():
         for seed in seeds:
             mf = artifacts_directory / scheme / f"seed_{seed}" / "manifest.json"
             if mf.exists():
-                manifests.append(json.loads(mf.read_text())); print(f"[{scheme} seed={seed}] já existe, pulando")
+                manifests.append(json.loads(mf.read_text())); logger.info(f"[{scheme} seed={seed}] já existe, pulando")
                 continue
 
             t0 = time.time()
-            summary += make_feature_engineering(meta, X_raw, scheme, seed, preprocess_directory, artifacts_directory)
+            summary += make_feature_engineering(meta, X_raw, scheme, val_size, seed, preprocess_directory, artifacts_directory)
             manifests.append(json.loads(mf.read_text()))
             m = manifests[-1]
         
             logger.info(f"[{scheme} seed={seed}] fit={m['n_fit']} val={m['n_val']} test={m['n_test']} "
-                  f"classes={m['classes']}  ({time.time() - t0:.1f}s)", flush=True)
+                  f"classes={m['classes']}  ({time.time() - t0:.1f}s)")
 
     (artifacts_directory / "manifest.json").write_text(json.dumps(manifests, indent=1))
     

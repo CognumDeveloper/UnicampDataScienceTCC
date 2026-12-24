@@ -1,9 +1,7 @@
 import numpy as np
 
-from src.components.features import extract_features
 
-
-def run_m1(Xfit, yfit, Xtest, n_classes: int, seed: int, cfg: dict, **_) -> np.ndarray:
+def run_m1(Ffit, yfit, Ftest, n_classes, seed, cfg, **_):
 
     """
     Random Forest sobre atributos clássicos extraídos de X. Retorna probabilidades (N_test, n_classes).
@@ -11,16 +9,15 @@ def run_m1(Xfit, yfit, Xtest, n_classes: int, seed: int, cfg: dict, **_) -> np.n
 
     from sklearn.ensemble import RandomForestClassifier
 
-    Ffit = extract_features(Xfit, cfg["n_bands"])
-    Ftest = extract_features(Xtest, cfg["n_bands"])
     rf = RandomForestClassifier(
         n_estimators=cfg["n_estimators"], max_depth=cfg["max_depth"],
         min_samples_leaf=cfg["min_samples_leaf"], max_features=cfg["max_features"],
         n_jobs=cfg["n_jobs"], random_state=seed,
     )
+    
     rf.fit(Ffit, yfit)
-    proba = np.zeros((len(Xtest), n_classes), dtype=np.float32)
-    proba[:, rf.classes_] = rf.predict_proba(Ftest)      # garante colunas para todas as classes
+    proba = np.zeros((len(Ftest), n_classes), dtype=np.float32)
+    proba[:, rf.classes_] = rf.predict_proba(Ftest)
     return proba
 
 
