@@ -15,26 +15,13 @@ general:
   preprocess_data:
     preprocess_directory: "data/preprocessed"
     test_size: 0.25
-    seeds: &seeds [42, 43, 44, 45, 46]      # >= 5; as mesmas sementes valem para todos os modelos 
+    seeds: &seeds [42, 43, 44, 45, 46]
 
-  train:
+  features:
     processed_directory: "data/processed"
-    schemes: [E1, E2, E3, E4]               # E4 = política exclude (sem Normal), como na seção Dados
+    schemes: [E1, E2, E3, E4]               
     seeds: *seeds             
-    models: [M1, M2]
-
-    # A partição (E1-E4) e a normalização vêm de preprocess_data.py (e{n}_idx_*.npy, e{n}_X_norm.npy).
-    # A semente varia a partição, validação interna, balanceamento do treino e inicialização dos modelos.
-
     validation_size: 0.15
-
-    learning_rate: 0.001
-    hidden_layer_1_neurons: 64
-    hidden_layer_2_neurons: 32
-    dropout_rate: 0.3
-    epochs: 100
-    batch_size: 32
-    random_seed: 42
 
   m1_random_forest:
     n_estimators: 200

@@ -3,7 +3,6 @@ import logging
 import hashlib 
 import json
 import os
-import io
 from pathlib import Path
 
 import numpy as np
@@ -12,13 +11,13 @@ import pandas as pd
 from scipy.io import loadmat
 from scipy.signal import resample_poly
 
+from src.components.splits import (Split, audit_split, split_by_window, split_by_file, split_by_load, split_by_bearing)
+
 from src.tools.load_params import load_params
 
 logger = logging.getLogger("src.core.preprocess_data")
 
 params = load_params("general")
-
-audit_summary = io.StringIO()
 
 
 def load_signal(filepath, sensor):
@@ -75,223 +74,7 @@ def build_dataset(meta_files):
 
     X = np.concatenate(X_parts)
     meta = pd.concat(meta_parts, ignore_index=True)
-    assert len(X) == len(meta)
     return X, meta
-
-
-def split_by_window(meta, test_size, seed):
-
-    # (E1) Random by window
-
-    rng = np.random.default_rng(seed)
-    idx_test = []
-    for _, g in meta.groupby("label"):
-        idx = g.index.to_numpy().copy()
-        rng.shuffle(idx)
-        n_test = max(1, int(round(len(idx) * test_size)))
-        idx_test += list(idx[:n_test])
-
-    is_test = np.zeros(len(meta), dtype=bool)
-    is_test[np.asarray(idx_test, dtype=int)] = True
-    return np.where(~is_test)[0], np.where(is_test)[0]
-
-
-def split_by_file(meta, test_size, seed):
-
-    # (E2) Separate entire FILES into training and testing sets, for each class
-        
-    rng = np.random.default_rng(seed)
-    test_files = []
-    for _, g in meta.groupby("label"):
-        files = np.asarray(g["file_id"].unique(), dtype=object).copy()
-        rng.shuffle(files)
-        n_test = max(1, int(round(len(files) * test_size)))
-        test_files += list(files[:n_test])
-
-    is_test = meta["file_id"].isin(test_files).to_numpy()
-    return np.where(~is_test)[0], np.where(is_test)[0]
-
-
-def split_by_load(meta, train_loads=(0, 1, 2), test_loads=(3,)):
-
-    # (E3) Train using certain loads and test using a different one (generalization test)
-    
-    idx_train = np.where(meta["load_hp"].isin(train_loads))[0]
-    idx_test = np.where(meta["load_hp"].isin(test_loads))[0]
-    return idx_train, idx_test
-
-
-def split_by_bearing(meta, test_size, seed, normal_policy):
-
-    # E4: separate physical bearings between training and testing
-
-    rng = np.random.default_rng(seed)
-
-    test_bearings = []
-    test_files = []
-
-    # Identifies the Normal class by the label field
-    is_normal = meta["label"].eq("Normal").to_numpy()
-
-    for label, g in meta.groupby("label"):
-
-        if label == "Normal":
-
-            if normal_policy == "by_file":
-                files = np.array(g["file_id"].unique(), dtype=object).copy()
-                rng.shuffle(files)
-
-                if len(files) >= 2:
-                    n_test = min(
-                        max(1, int(round(len(files) * test_size))),
-                        len(files) - 1
-                    )
-                    test_files.extend(files[:n_test])
-
-            # In the exclude mode, the Normal class will be removed
-            continue
-
-        # Other classes: separation by bearing_id
-        bearings = np.array(
-            g["bearing_id"].unique(),
-            dtype=object
-        )
-
-        if len(bearings) < 2:
-            raise ValueError(
-                f"Class {label} has only {len(bearings)} "
-                "bearing_id. Cannot split by bearing."
-            )
-
-        rng.shuffle(bearings)
-
-        n_test = min(
-            max(1, int(round(len(bearings) * test_size))),
-            len(bearings) - 1
-        )
-
-        test_bearings.extend(bearings[:n_test])
-
-    # Identifies the windows intended for testing
-    is_test = (
-        meta["bearing_id"].isin(test_bearings)
-        | meta["file_id"].isin(test_files)
-    ).to_numpy()
-
-    if normal_policy == "exclude":
-        keep = ~is_normal
-        idx_train = np.where(keep & ~is_test)[0]
-        idx_test = np.where(keep & is_test)[0]
-
-    else:
-        idx_train = np.where(~is_test)[0]
-        idx_test = np.where(is_test)[0]
-
-    return idx_train, idx_test
-
-
-def _frac_test_seen(meta, idx_train, idx_test, key):
-
-    """
-    Fraction of test windows for which the key value also exists in the training set
-    """
-
-    seen = set(meta.loc[idx_train, key])
-    shared = meta.loc[idx_test, key].isin(seen)
-    return shared.mean(), len(seen & set(meta.loc[idx_test, key]))
-
-
-def _frac_test_overlapping(meta, idx_train, idx_test, size):
-
-    """
-    Fraction of test windows that overlap with any training window from the same file—that is,
-    they share SAMPLES from the original signal (|start_test - start_train| < size)
-    """
-
-    tr = meta.loc[idx_train, ["file_id", "start_sample"]]
-    te = meta.loc[idx_test, ["file_id", "start_sample"]]
-    train_starts = {f: np.sort(g["start_sample"].to_numpy()) for f, g in tr.groupby("file_id")}
-    hit = np.zeros(len(te), dtype=bool)
-    for i, (f, st) in enumerate(zip(te["file_id"].to_numpy(), te["start_sample"].to_numpy())):
-        arr = train_starts.get(f)
-        if arr is None:
-            continue
-        j = np.searchsorted(arr, st)
-        near = []
-        if j > 0:
-            near.append(arr[j - 1])
-        if j < len(arr):
-            near.append(arr[j])
-        hit[i] = any(abs(st - n) < size for n in near)
-
-    return hit.mean()
-
-
-def audit_split(dir, meta, idx_train, idx_test, size, scheme, normal_policy="", seed=None):
-
-    """
-    scheme ("E1", "E2", "E3" and "E4"): 
-
-    1) Compares against the expected leak-free state (EXPECTED_CLEAN)
-    2) If a path that should be clean exhibits a leak, it only issues a warning 
-       (it does not interrupt processing)
-    3) Paths that leak by design are treated as "expected"
-    4) Returns a dictionary containing the fractions, to be saved in the 
-       audit_summary.txt file
-    """
-
-    EXPECTED_CLEAN = {
-        "E1": {"file_id": False, "load_hp": False, "bearing_id": False, "overlap": False},
-        "E2": {"file_id": True,  "load_hp": False, "bearing_id": False, "overlap": True},
-        "E3": {"file_id": True,  "load_hp": True,  "bearing_id": False, "overlap": True},
-        "E4": {"file_id": True,  "load_hp": False, "bearing_id": True,  "overlap": True},
-    }
-
-    idx_train, idx_test = np.asarray(idx_train), np.asarray(idx_test)
-    assert not (set(idx_train) & set(idx_test)), "Mesma janela em treino e teste"
-
-    res = {}
-    for key in ("file_id", "load_hp", "bearing_id"):
-        res[key], _ = _frac_test_seen(meta, idx_train, idx_test, key)
-    res["overlap"] = _frac_test_overlapping(meta, idx_train, idx_test, size)
-
-    audit_summary.write(
-        f"\n\n* Split audit {scheme} {normal_policy} | seed {seed} | train: {len(idx_train)} windows | "
-        f"test: {len(idx_test)} windows"
-    )
-
-    problems = []
-
-    for via, frac in res.items():
-
-        status = ""
-
-        if scheme in EXPECTED_CLEAN:
-
-            should_be_clean = EXPECTED_CLEAN[scheme][via]
-
-            if should_be_clean and frac > 0:
-                status = "  <-- UNEXPECTED LEAK"
-                problems.append(via)
-
-            elif should_be_clean:
-                status = "  OK"
-
-            else:
-                status = (
-                    "  (leakage due to construction)"
-                    if frac > 0
-                    else "  (no sharing)"
-                )
-
-        message = f"\n  {via:<11}: {frac:6.1%} from the test windows{status}"
-        audit_summary.write(message)
-
-    if problems:
-        msg = f"\n\n  Warning! Leakage due to construction in {problems}"
-        audit_summary.write(msg)
-
-    return res
 
 
 def main() -> None:
@@ -300,6 +83,8 @@ def main() -> None:
 
     preprocess_directory = Path(params["preprocess_data"]["preprocess_directory"])
     preprocess_directory.mkdir(parents=True, exist_ok=True)
+
+    audit_summary = []
 
     # Load data
 
@@ -318,7 +103,7 @@ def main() -> None:
 
     X, meta = build_dataset(meta_files=meta_files)
 
-    audit_summary.write(
+    audit_summary.append(
         f"X (shape): {X.shape} \n\nWindows by class:\n{meta['label'].value_counts()}"        
     )
 
@@ -381,33 +166,33 @@ def main() -> None:
             "E2": split_by_file(meta=meta, test_size=test_size, seed=seed),
             "E3": split_by_load(meta=meta, train_loads=(0, 1, 2), test_loads=(3,)),   # deterministic
             "E4": split_by_bearing(meta=meta, test_size=test_size, seed=seed, normal_policy="exclude"),
-        }
 
-        # Only to demonstrate the leakage (not saved, not used to train)
-        e4_byFile = split_by_bearing(meta=meta, test_size=test_size, seed=seed, normal_policy="by_file")
+            # Only to demonstrate the leakage (not saved, not used to train)
+            "E4_byFile": split_by_bearing(meta=meta, test_size=test_size, seed=seed, normal_policy="by_file")
+        }
 
         # Audit
         for scheme, (idx_train, idx_test) in splits.items():
-            policy = "(exclude)" if scheme == "E4" else ""
-            res = audit_split(dir=preprocess_directory, meta=meta, idx_train=idx_train, idx_test=idx_test,
-                              size=window_size, scheme=scheme, normal_policy=policy, seed=seed)
-            audit_rows.append({"scheme": scheme, "policy": policy.strip("()"), "seed": seed,
-                               "n_train": len(idx_train), "n_test": len(idx_test), **res})
 
-        res = audit_split(dir=preprocess_directory, meta=meta, idx_train=e4_byFile[0], idx_test=e4_byFile[1],
-                          size=window_size, scheme="E4", normal_policy="(by_file)", seed=seed)
-        
-        audit_rows.append({"scheme": "E4", "policy": "by_file", "seed": seed,
-                           "n_train": len(e4_byFile[0]), "n_test": len(e4_byFile[1]), **res})
+            res, audit_result = audit_split(dir=preprocess_directory, meta=meta, 
+                                            idx_train=idx_train, idx_test=idx_test,
+                                            size=window_size, scheme=scheme, seed=seed)
+
+            audit_summary.append(audit_result)
+
+            audit_rows.append({"scheme": scheme, "seed": seed, "n_train": len(idx_train), 
+                               "n_test": len(idx_test), **res})
 
         # Normalization (train-only statistics) and save
         norm = {}
         for scheme, (idx_train, idx_test) in splits.items():
-            norm[scheme] = {"mu": float(X[idx_train].mean(dtype=np.float64)),
-                            "sigma": float(X[idx_train].std(dtype=np.float64))}
 
             seed_directory = preprocess_directory / scheme / f"seed_{seed}"
             seed_directory.mkdir(parents=True, exist_ok=True)
+
+            norm = {"mu": float(X[idx_train].mean(dtype=np.float64)),
+                    "sigma": float(X[idx_train].std(dtype=np.float64))}
+            (seed_directory / "norm.json").write_text(json.dumps(norm, indent=1))
 
             np.save(seed_directory / "idx_train.npy", idx_train)
             np.save(seed_directory / "idx_test.npy", idx_test)
@@ -417,19 +202,16 @@ def main() -> None:
                 logger.warning(f"{scheme}: seeds {test_hashes[(scheme, h)]} and {seed} produced the same test set")
             test_hashes[(scheme, h)] = seed
 
-        (preprocess_directory / "norm.json").write_text(json.dumps(norm, indent=1))
-
     # Table with leakage per scheme/seed (mean ± std computed)
     pd.DataFrame(audit_rows).to_csv(preprocess_directory / "audit_summary.csv", index=False)
 
-    final_text = audit_summary.getvalue()
+    # Summary of audit_split
+    final_text = "".join(audit_summary)
     if final_text.strip():
         filepath = preprocess_directory / "audit_summary.txt"
         with open(filepath, "w", encoding="utf-8") as file:
             file.write(final_text)
 
-    audit_summary.close()
-    
     logger.info("Dataset preprocessing completed!")
 
 

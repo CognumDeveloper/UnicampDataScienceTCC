@@ -1,19 +1,3 @@
-"""
-Para cada esquema (E1-E4) e semente, o script:
-  1. gera a partição (treino / validação interna / teste) com as mesmas funções do treino;
-  2. normaliza com as estatísticas do treino do esquema;
-  3. M1: extrai os atributos clássicos (RMS, curtose, assimetria, fator de crista, pico a pico e
-     energia por banda de FFT) de cada split;
-  4. M2: grava a matriz X normalizada de cada split, sem extração (a CNN aprende as características);
-  5. confere que M1 e M2 usam exatamente as mesmas janelas e rótulos.
-
-Saída em <features.dir>/<run_name>/<esquema>/seed_<s>/:
-  split.npz         índices (treino, fit, val, teste), rótulos, classes, estatísticas de normalização
-  m1_features.npz   F_fit, F_val, F_test, y_*, feature_names
-  m2_inputs.npz     X_fit, X_val, X_test (N, 2048) float32, y_*
-  e <dir>/<run_name>/manifest.json e feature_summary.csv (média/desvio dos atributos por classe)
-"""
-
 import logging
 
 import hashlib
@@ -25,11 +9,11 @@ import numpy as np
 import pandas as pd
 
 from src.components.features import extract_features, feature_names
-from src.components.splits import (Split, prepare_run)
+from src.components.splits import prepare_run
 
 from src.tools.load_params import load_params
 
-logger = logging.getLogger("src.engineer_features")
+logger = logging.getLogger("src.core.engineer_features")
 
 params = load_params("general")
 
@@ -46,7 +30,7 @@ def check_run(split, data, F: dict) -> None:
 
     for a, b in (("fit", "val"), ("fit", "test"), ("val", "test")):
         if set(getattr(split, a)) & set(getattr(split, b)):
-            logger.error(f"{a} e {b} they share windows!")
+            logger.error(f"{a} and {b} they share windows!")
     
     for part in ("fit", "val", "test"):
         n = len(getattr(split, part))
@@ -60,7 +44,7 @@ def check_run(split, data, F: dict) -> None:
             logger.error(f"X unfinished at {part}!")
 
 
-def make_feature_engineering(meta, X_raw, scheme: str, val_size: float, seed: int, preprocess_directory: Path) -> list[dict]:
+def make_feature_engineering(meta, X_raw, scheme: str, val_size: float, seed: int, preprocess_directory: Path, processed_directory: Path) -> list[dict]:
     
     split, data = prepare_run(preprocess_directory, meta, X_raw, scheme, val_size, seed)
     nb = params["m1_random_forest"]["n_bands"]
@@ -69,7 +53,7 @@ def make_feature_engineering(meta, X_raw, scheme: str, val_size: float, seed: in
     
     check_run(split, data, F)
 
-    dir = preprocess_directory / scheme / f"seed_{seed}"
+    dir = processed_directory / scheme / f"seed_{seed}"
     dir.mkdir(parents=True, exist_ok=True)
     
     y = {p: data[f"y{p}"] for p in ("fit", "val", "test")}
@@ -110,6 +94,7 @@ def main():
     logger.info("starting feature engineering")
 
     preprocess_directory = Path(params["preprocess_data"]["preprocess_directory"])
+    processed_directory =  Path(params["features"]["processed_directory"])
 
     meta = pd.read_parquet(preprocess_directory / "meta.parquet").reset_index(drop=True)
     X_raw = np.load(preprocess_directory / "X.npy")
@@ -117,7 +102,7 @@ def main():
     if len(meta) != len(X_raw):
         logger.error("X.npy and meta.parquet they have different sizes!")
 
-    schemes, seeds, val_size = params["train"]["schemes"], params["train"]["seeds"], params["train"]["validation_size"]
+    schemes, seeds, val_size = params["features"]["schemes"], params["features"]["seeds"], params["features"]["validation_size"]
     
     summary, manifests = [], []
     
@@ -125,18 +110,19 @@ def main():
         for seed in seeds:
 
             t0 = time.time()
-            summary += make_feature_engineering(meta, X_raw, scheme, val_size, seed, preprocess_directory)
-            mf = preprocess_directory / scheme / f"seed_{seed}" / "manifest.json"
+            summary += make_feature_engineering(meta, X_raw, scheme, val_size, seed, preprocess_directory,processed_directory)
+            mf = processed_directory / scheme / f"seed_{seed}" / "manifest.json"
             manifests.append(json.loads(mf.read_text()))
             m = manifests[-1]
         
-            logger.info(f"[{scheme} seed={seed}] fit={m['n_fit']} val={m['n_val']} test={m['n_test']} "
-                  f"classes={m['classes']}  ({time.time() - t0:.1f}s)")
+            logger.info(
+                f"[{scheme} seed={seed}] fit={m['n_fit']} val={m['n_val']} test={m['n_test']} "
+                f"classes={m['classes']}  ({time.time() - t0:.1f}s)")
 
-    (preprocess_directory / "manifest.json").write_text(json.dumps(manifests, indent=1))
+    (processed_directory / "manifests.json").write_text(json.dumps(manifests, indent=1))
     
     if summary:
-        filepath = preprocess_directory / "feature_summary.csv"
+        filepath = processed_directory / "feature_summary.csv"
         df = pd.DataFrame(summary)
         df.to_csv(filepath, index=False)
 
