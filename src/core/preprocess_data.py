@@ -3,6 +3,7 @@ import logging
 import hashlib 
 import json
 import os
+import io
 from pathlib import Path
 
 import numpy as np
@@ -16,6 +17,8 @@ from src.tools.load_params import load_params
 logger = logging.getLogger("src.core.preprocess_data")
 
 params = load_params("general")
+
+audit_summary = io.StringIO()
 
 
 def load_signal(filepath, sensor):
@@ -234,7 +237,7 @@ def audit_split(dir, meta, idx_train, idx_test, size, scheme, normal_policy="", 
        (it does not interrupt processing)
     3) Paths that leak by design are treated as "expected"
     4) Returns a dictionary containing the fractions, to be saved in the 
-       preprocessed_summary.txt file
+       audit_summary.txt file
     """
 
     EXPECTED_CLEAN = {
@@ -252,8 +255,8 @@ def audit_split(dir, meta, idx_train, idx_test, size, scheme, normal_policy="", 
         res[key], _ = _frac_test_seen(meta, idx_train, idx_test, key)
     res["overlap"] = _frac_test_overlapping(meta, idx_train, idx_test, size)
 
-    save_preprocessed_summary(dir,
-        f"\n* Split audit {scheme} {normal_policy} | seed {seed} | train: {len(idx_train)} windows | "
+    audit_summary.write(
+        f"\n\n* Split audit {scheme} {normal_policy} | seed {seed} | train: {len(idx_train)} windows | "
         f"test: {len(idx_test)} windows"
     )
 
@@ -281,31 +284,14 @@ def audit_split(dir, meta, idx_train, idx_test, size, scheme, normal_policy="", 
                     else "  (no sharing)"
                 )
 
-        message = f"  {via:<11}: {frac:6.1%} from the test windows{status}"
-
-        save_preprocessed_summary(dir, message)
+        message = f"\n  {via:<11}: {frac:6.1%} from the test windows{status}"
+        audit_summary.write(message)
 
     if problems:
-        msg = f"\n  Warning! Leakage due to construction in {problems}"
-        save_preprocessed_summary(dir, msg)
+        msg = f"\n\n  Warning! Leakage due to construction in {problems}"
+        audit_summary.write(msg)
 
     return res
-
-
-def save_preprocessed_summary(dir, message):
-
-    filepath = dir / "preprocessed_summary.txt"
-
-    with filepath.open("a", encoding="utf-8") as summary_file:
-        summary_file.write(f"{message}\n")
-
-
-def delete_preprocessed_summary(dir):
-
-    filepath = dir / "preprocessed_summary.txt"
-
-    if filepath.exists():
-        filepath.unlink()
 
 
 def main() -> None:
@@ -315,8 +301,6 @@ def main() -> None:
     preprocess_directory = Path(params["preprocess_data"]["preprocess_directory"])
     preprocess_directory.mkdir(parents=True, exist_ok=True)
 
-    delete_preprocessed_summary(preprocess_directory)
-    
     # Load data
 
     metadata_directory = params["load_data"]["metadata_directory"]
@@ -334,8 +318,8 @@ def main() -> None:
 
     X, meta = build_dataset(meta_files=meta_files)
 
-    save_preprocessed_summary(preprocess_directory,
-        f"X (shape): {X.shape} \n\nWindows by class:\n{meta['label'].value_counts()}"
+    audit_summary.write(
+        f"X (shape): {X.shape} \n\nWindows by class:\n{meta['label'].value_counts()}"        
     )
 
     """
@@ -392,9 +376,6 @@ def main() -> None:
 
         logger.info(f"Splits and audit (seed={seed})")
 
-        seed_directory = preprocess_directory / f"seed_{seed}"
-        seed_directory.mkdir(parents=True, exist_ok=True)
-
         splits = {
             "E1": split_by_window(meta=meta, test_size=test_size, seed=seed),
             "E2": split_by_file(meta=meta, test_size=test_size, seed=seed),
@@ -422,22 +403,32 @@ def main() -> None:
         # Normalization (train-only statistics) and save
         norm = {}
         for scheme, (idx_train, idx_test) in splits.items():
-            n = scheme[1]
             norm[scheme] = {"mu": float(X[idx_train].mean(dtype=np.float64)),
                             "sigma": float(X[idx_train].std(dtype=np.float64))}
 
-            np.save(seed_directory / f"e{n}_idx_train.npy", idx_train)
-            np.save(seed_directory / f"e{n}_idx_test.npy", idx_test)
+            seed_directory = preprocess_directory / scheme / f"seed_{seed}"
+            seed_directory.mkdir(parents=True, exist_ok=True)
+
+            np.save(seed_directory / "idx_train.npy", idx_train)
+            np.save(seed_directory / "idx_test.npy", idx_test)
 
             h = hashlib.sha1(np.ascontiguousarray(idx_test)).hexdigest()[:12]
             if scheme != "E3" and (scheme, h) in test_hashes:
                 logger.warning(f"{scheme}: seeds {test_hashes[(scheme, h)]} and {seed} produced the same test set")
             test_hashes[(scheme, h)] = seed
 
-        (seed_directory / "norm.json").write_text(json.dumps(norm, indent=1))
+        (preprocess_directory / "norm.json").write_text(json.dumps(norm, indent=1))
 
     # Table with leakage per scheme/seed (mean ± std computed)
     pd.DataFrame(audit_rows).to_csv(preprocess_directory / "audit_summary.csv", index=False)
+
+    final_text = audit_summary.getvalue()
+    if final_text.strip():
+        filepath = preprocess_directory / "audit_summary.txt"
+        with open(filepath, "w", encoding="utf-8") as file:
+            file.write(final_text)
+
+    audit_summary.close()
     
     logger.info("Dataset preprocessing completed!")
 

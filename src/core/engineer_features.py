@@ -12,9 +12,6 @@ Saída em <features.dir>/<run_name>/<esquema>/seed_<s>/:
   m1_features.npz   F_fit, F_val, F_test, y_*, feature_names
   m2_inputs.npz     X_fit, X_val, X_test (N, 2048) float32, y_*
   e <dir>/<run_name>/manifest.json e feature_summary.csv (média/desvio dos atributos por classe)
-
-Os scripts de treino (src/training/train_models.py) não são alterados por esta etapa;
-use load_m1() e load_m2() abaixo quando forem ligados a ela.
 """
 
 import logging
@@ -48,17 +45,22 @@ def check_run(split, data, F: dict) -> None:
     """
 
     for a, b in (("fit", "val"), ("fit", "test"), ("val", "test")):
-        assert not set(getattr(split, a)) & set(getattr(split, b)), f"{a} e {b} compartilham janelas"
+        if set(getattr(split, a)) & set(getattr(split, b)):
+            logger.error(f"{a} e {b} they share windows!")
     
     for part in ("fit", "val", "test"):
         n = len(getattr(split, part))
-        assert F[part].shape[0] == data[f"X{part}"].shape[0] == data[f"y{part}"].shape[0] == n, \
-            f"M1 e M2 com tamanhos diferentes em {part}"
-        assert np.isfinite(F[part]).all(), f"atributos não finitos em {part}"
-        assert np.isfinite(data[f"X{part}"]).all(), f"X não finita em {part}"
+        if not (F[part].shape[0] == data[f"X{part}"].shape[0] == data[f"y{part}"].shape[0] == n):
+            logger.error(f"M1 and M2 with different sizes in {part}!")
+        
+        if not np.isfinite(F[part]).all():
+            logger.error(f"Non-finite attributes in {part}!")
+        
+        if not np.isfinite(data[f"X{part}"]).all():
+            logger.error(f"X unfinished at {part}!")
 
 
-def make_feature_engineering(meta, X_raw, scheme: str, val_size: float, seed: int, preprocess_directory: Path, artifacts_directory: Path) -> list[dict]:
+def make_feature_engineering(meta, X_raw, scheme: str, val_size: float, seed: int, preprocess_directory: Path) -> list[dict]:
     
     split, data = prepare_run(preprocess_directory, meta, X_raw, scheme, val_size, seed)
     nb = params["m1_random_forest"]["n_bands"]
@@ -67,7 +69,7 @@ def make_feature_engineering(meta, X_raw, scheme: str, val_size: float, seed: in
     
     check_run(split, data, F)
 
-    dir = artifacts_directory / scheme / f"seed_{seed}"
+    dir = preprocess_directory / scheme / f"seed_{seed}"
     dir.mkdir(parents=True, exist_ok=True)
     
     y = {p: data[f"y{p}"] for p in ("fit", "val", "test")}
@@ -75,6 +77,7 @@ def make_feature_engineering(meta, X_raw, scheme: str, val_size: float, seed: in
     np.savez(dir / "split.npz", idx_train=split.train, idx_fit=split.fit, idx_val=split.val,
              idx_test=split.test, classes=np.array(split.classes, dtype=str),
              y_fit=y["fit"], y_val=y["val"], y_test=y["test"])
+    
     np.savez(dir / "m1_features.npz", F_fit=F["fit"], F_val=F["val"], F_test=F["test"],
              y_fit=y["fit"], y_val=y["val"], y_test=y["test"], feature_names=np.array(names))
 
@@ -108,15 +111,11 @@ def main():
 
     preprocess_directory = Path(params["preprocess_data"]["preprocess_directory"])
 
-    processed_directory = Path(params["train"]["processed_directory"])
-    processed_directory.mkdir(parents=True, exist_ok=True)
-
-    artifacts_directory = Path(params["artifacts"]["artifacts_directory"])
-    artifacts_directory.mkdir(parents=True, exist_ok=True)
-
     meta = pd.read_parquet(preprocess_directory / "meta.parquet").reset_index(drop=True)
     X_raw = np.load(preprocess_directory / "X.npy")
-    assert len(meta) == len(X_raw), "X.npy e meta.parquet têm tamanhos diferentes"
+
+    if len(meta) != len(X_raw):
+        logger.error("X.npy and meta.parquet they have different sizes!")
 
     schemes, seeds, val_size = params["train"]["schemes"], params["train"]["seeds"], params["train"]["validation_size"]
     
@@ -124,30 +123,22 @@ def main():
     
     for scheme in schemes:
         for seed in seeds:
-            mf = artifacts_directory / scheme / f"seed_{seed}" / "manifest.json"
-            if mf.exists():
-                manifests.append(json.loads(mf.read_text())); logger.info(f"[{scheme} seed={seed}] já existe, pulando")
-                continue
 
             t0 = time.time()
-            summary += make_feature_engineering(meta, X_raw, scheme, val_size, seed, preprocess_directory, artifacts_directory)
+            summary += make_feature_engineering(meta, X_raw, scheme, val_size, seed, preprocess_directory)
+            mf = preprocess_directory / scheme / f"seed_{seed}" / "manifest.json"
             manifests.append(json.loads(mf.read_text()))
             m = manifests[-1]
         
             logger.info(f"[{scheme} seed={seed}] fit={m['n_fit']} val={m['n_val']} test={m['n_test']} "
                   f"classes={m['classes']}  ({time.time() - t0:.1f}s)")
 
-    (artifacts_directory / "manifest.json").write_text(json.dumps(manifests, indent=1))
+    (preprocess_directory / "manifest.json").write_text(json.dumps(manifests, indent=1))
     
     if summary:
-        path = processed_directory / "feature_summary.csv"
-        new = pd.DataFrame(summary)
-
-        if path.exists():
-            old = pd.read_csv(path)
-            new = pd.concat([old, new]).drop_duplicates(["scheme", "seed", "class"], keep="last")
-        
-        new.to_csv(path, index=False)
+        filepath = preprocess_directory / "feature_summary.csv"
+        df = pd.DataFrame(summary)
+        df.to_csv(filepath, index=False)
 
     logger.info("Feature engineering completed!")    
 

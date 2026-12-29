@@ -54,9 +54,8 @@ def load_saved_split(meta: pd.DataFrame, data_dir, scheme: str, seed: int) -> Sp
     """
 
     from pathlib import Path
-    n = scheme[1]
-    tr = np.load(Path(data_dir) / f"seed_{seed}" / f"e{n}_idx_train.npy")
-    te = np.load(Path(data_dir) / f"seed_{seed}" / f"e{n}_idx_test.npy")
+    tr = np.load(Path(data_dir) / scheme / f"seed_{seed}" / "idx_train.npy")
+    te = np.load(Path(data_dir) / scheme / f"seed_{seed}" / "idx_test.npy")
     classes = sorted(meta["label"].iloc[np.concatenate([tr, te])].unique(), key=str)
     return Split(scheme, seed, np.sort(tr), np.sort(te), classes=classes)
 
@@ -85,7 +84,7 @@ def split_validation(meta: pd.DataFrame, split: Split, val_size: float, seed: in
 def balance_train(meta: pd.DataFrame, idx: np.ndarray, seed: int, max_per_class: int | None = None) -> np.ndarray:
     
     """
-    Limita o número de janelas por classe ao da menor classe (e a `max_per_class`, se dado).
+    Limita o número de janelas por classe ao da menor classe
     """
 
     rng = np.random.default_rng(seed + 20_000)
@@ -128,13 +127,8 @@ def audit_split(meta: pd.DataFrame, train: np.ndarray, test: np.ndarray, window:
 
 def prepare_run(dir: Path, meta: pd.DataFrame, X_raw: np.ndarray, scheme: str, val_size: float, seed: int):
 
-    """
-    Lê a partição e a X normalizada gravadas por preprocess_data.py (e{n}_idx_*.npy, e{n}_X_norm.npy).
-    A semente só afeta a validação interna, o balanceamento do treino e a inicialização dos modelos.
-    """
-
     split = load_saved_split(meta, dir, scheme, seed)
-    norm = json.loads((dir / f"seed_{seed}" / "norm.json").read_text())[scheme]
+    norm = json.loads((dir / "norm.json").read_text())[scheme]
     get = lambda idx: ((X_raw[idx] - norm["mu"]) / norm["sigma"]).astype(np.float32)
 
     fit, val = split_validation(meta, split, val_size, seed)
