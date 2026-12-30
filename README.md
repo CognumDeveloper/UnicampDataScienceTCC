@@ -119,10 +119,10 @@ You can instead build and run the application using Docker:
 docker build -t fault_detection .
 ```
 
-#### Run the Docker container (@@@@@@@)
+#### Run the Docker container (@@@@@@@ todo)
 
 ```bash
-docker run -p 5001:5001 ml-classifier
+docker run fault_detection
 ```
 
 The web application will be available at `http://localhost:5001`.
