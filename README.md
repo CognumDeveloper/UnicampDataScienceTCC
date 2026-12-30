@@ -8,7 +8,6 @@ Explore Machine Learning (M1) and Deep Learning (M2) for faults detection using 
 /fault_detection
 ├── artifacts/                    # Artifacts
 ├── config/                       # Configuration folder
-|   └── load_params.py            # Load parameters
 |   └── params.yaml               # Parameters
 ├── data/                         # Data storage
 │   ├── preprocessed/             # Dataset with windowing, normalization and splits
