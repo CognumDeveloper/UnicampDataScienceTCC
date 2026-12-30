@@ -98,7 +98,11 @@ def main():
     preprocess_directory = Path(params["preprocess_data"]["preprocess_directory"])
     
     processed_directory =  Path(params["features"]["processed_directory"])
-    shutil.rmtree(processed_directory)
+
+    if processed_directory.exists():
+        shutil.rmtree(processed_directory)
+
+    processed_directory.mkdir(parents=True)
 
     meta = pd.read_parquet(preprocess_directory / "meta.parquet").reset_index(drop=True)
     X_raw = np.load(preprocess_directory / "X.npy")

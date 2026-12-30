@@ -84,8 +84,12 @@ def main() -> None:
     logger.info("Starting dataset preprocessing")
 
     preprocess_directory = Path(params["preprocess_data"]["preprocess_directory"])
-    shutil.rmtree(preprocess_directory)
+    
+    if preprocess_directory.exists():
+        shutil.rmtree(preprocess_directory)
 
+    preprocess_directory.mkdir(parents=True)
+    
     audit_summary = []
 
     # Load data

@@ -123,5 +123,3 @@ docker build -t fault_detection .
 ```bash
 docker run fault_detection
 ```
-
-The web application will be available at `http://localhost:5001`.

@@ -229,11 +229,11 @@ def create_metadata_table(filelist) -> pd.DataFrame:
 
 def main() -> None:
 
+    dataset_directory = params["load_data"]["dataset_directory"]
+
     logger.info(f"Download started into directory: {dataset_directory}")
 
     # Download dataset
-
-    dataset_directory = params["load_data"]["dataset_directory"]
 
     files = list_files_site_cwru_12khz()
 
