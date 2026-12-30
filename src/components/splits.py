@@ -43,7 +43,7 @@ def _group_split(meta: pd.DataFrame, pool: np.ndarray, group_col: str, frac: flo
 def load_saved_split(meta: pd.DataFrame, data_dir, scheme: str, seed: int) -> Split:
     
     """
-    Usa os índices gravados por preprocess_data.py (e{n}_idx_train/test.npy).
+    Usa os índices gravados por preprocess_data.py (idx_train.npy e idx_test.npy).
     """
 
     tr = np.load(Path(data_dir) / scheme / f"seed_{seed}" / "idx_train.npy")
@@ -135,8 +135,7 @@ def audit_split(meta, idx_train, idx_test, size, scheme, seed=None):
     scheme ("E1", "E2", "E3", "E4" and "E4_byFile"): 
 
     1) Compares against the expected leak-free state (EXPECTED_CLEAN)
-    2) If a path that should be clean exhibits a leak, it only issues a warning 
-       (it does not interrupt processing)
+    2) If a path that should be clean exhibits a leak (it does not interrupt processing)
     3) Paths that leak by design are treated as "expected"
     4) Returns a dictionary containing the fractions and text of analises, to be saved in the 
        audit_summary.csv and audit_summary.txt files
