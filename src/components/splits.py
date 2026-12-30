@@ -129,20 +129,20 @@ def _frac_test_overlapping(meta, idx_train, idx_test, size):
     return hit.mean()
 
 
-def audit_split(dir, meta, idx_train, idx_test, size, scheme, seed=None):
+def audit_split(meta, idx_train, idx_test, size, scheme, seed=None):
 
     """
-    scheme ("E1", "E2", "E3" and "E4"): 
+    scheme ("E1", "E2", "E3", "E4" and "E4_byFile"): 
 
     1) Compares against the expected leak-free state (EXPECTED_CLEAN)
     2) If a path that should be clean exhibits a leak, it only issues a warning 
        (it does not interrupt processing)
     3) Paths that leak by design are treated as "expected"
-    4) Returns a dictionary containing the fractions, to be saved in the 
-       audit_summary.txt file
+    4) Returns a dictionary containing the fractions and text of analises, to be saved in the 
+       audit_summary.csv and audit_summary.txt files
     """
 
-    audit_result = []
+    audit_analise = []
 
     EXPECTED_CLEAN = {
         "E1": {"file_id": False, "load_hp": False, "bearing_id": False, "overlap": False},
@@ -156,21 +156,21 @@ def audit_split(dir, meta, idx_train, idx_test, size, scheme, seed=None):
     idx_train, idx_test = np.asarray(idx_train), np.asarray(idx_test)
     
     if set(idx_train) & set(idx_test):
-        audit_result.append("\n*** Same window in training and testing! ***")
+        audit_analise.append("\n*** Same window in training and testing! ***")
 
-    res = {}
+    res_audit_csv = {}
     for key in ("file_id", "load_hp", "bearing_id"):
-        res[key], _ = _frac_test_seen(meta, idx_train, idx_test, key)
-    res["overlap"] = _frac_test_overlapping(meta, idx_train, idx_test, size)
+        res_audit_csv[key], _ = _frac_test_seen(meta, idx_train, idx_test, key)
+    res_audit_csv["overlap"] = _frac_test_overlapping(meta, idx_train, idx_test, size)
 
-    audit_result.append(
+    audit_analise.append(
         f"\n\n* Split audit {scheme} | seed {seed} | train: {len(idx_train)} windows | "
         f"test: {len(idx_test)} windows"
     )
 
     problems = []
 
-    for via, frac in res.items():
+    for via, frac in res_audit_csv.items():
 
         status = ""
 
@@ -193,17 +193,17 @@ def audit_split(dir, meta, idx_train, idx_test, size, scheme, seed=None):
                 )
 
         message = f"\n  {via:<11}: {frac:6.1%} from the test windows{status}"
-        audit_result.append(message)
+        audit_analise.append(message)
 
     if problems:
         msg = f"\n\n  Warning! Leakage due to construction in {problems}"
-        audit_result.append(msg)
+        audit_analise.append(msg)
 
-    final_result = ""
-    if audit_result:
-        final_result = "".join(audit_result)
+    res_audit_txt = ""
+    if audit_analise:
+        res_audit_txt = "".join(audit_analise)
 
-    return res, final_result
+    return res_audit_csv, res_audit_txt
 
 
 def split_by_window(meta, test_size, seed):

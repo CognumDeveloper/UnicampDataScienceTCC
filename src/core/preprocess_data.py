@@ -2,7 +2,9 @@ import logging
 
 import hashlib 
 import json
+
 import os
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -11,7 +13,7 @@ import pandas as pd
 from scipy.io import loadmat
 from scipy.signal import resample_poly
 
-from src.components.splits import (Split, audit_split, split_by_window, split_by_file, split_by_load, split_by_bearing)
+from src.components.splits import audit_split, split_by_window, split_by_file, split_by_load, split_by_bearing
 
 from src.tools.load_params import load_params
 
@@ -82,7 +84,7 @@ def main() -> None:
     logger.info("Starting dataset preprocessing")
 
     preprocess_directory = Path(params["preprocess_data"]["preprocess_directory"])
-    preprocess_directory.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(preprocess_directory)
 
     audit_summary = []
 
@@ -106,6 +108,9 @@ def main() -> None:
     audit_summary.append(
         f"X (shape): {X.shape} \n\nWindows by class:\n{meta['label'].value_counts()}"        
     )
+
+    np.save(preprocess_directory / "X.npy", X)
+    meta.to_parquet(preprocess_directory / "meta.parquet")
 
     """
     Splits
@@ -151,9 +156,6 @@ def main() -> None:
     test_size = params["preprocess_data"]["test_size"]
     window_size = params["build_data"]["size"]
 
-    np.save(preprocess_directory / "X.npy", X)
-    meta.to_parquet(preprocess_directory / "meta.parquet")
-
     audit_rows = []
     test_hashes = {}    # (scheme, test hash) -> seed, to detect repeated partitions
 
@@ -174,19 +176,21 @@ def main() -> None:
         # Audit
         for scheme, (idx_train, idx_test) in splits.items():
 
-            res, audit_result = audit_split(dir=preprocess_directory, meta=meta, 
-                                            idx_train=idx_train, idx_test=idx_test,
+            res_csv, res_txt = audit_split(meta=meta, idx_train=idx_train, idx_test=idx_test,
                                             size=window_size, scheme=scheme, seed=seed)
 
-            audit_summary.append(audit_result)
+            audit_summary.append(res_txt)
 
             audit_rows.append({"scheme": scheme, "seed": seed, "n_train": len(idx_train), 
-                               "n_test": len(idx_test), **res})
+                               "n_test": len(idx_test), **res_csv})
 
         # Normalization (train-only statistics) and save
         norm = {}
         for scheme, (idx_train, idx_test) in splits.items():
 
+            if scheme == "E4_byFile":
+                continue
+            
             seed_directory = preprocess_directory / scheme / f"seed_{seed}"
             seed_directory.mkdir(parents=True, exist_ok=True)
 

@@ -38,11 +38,11 @@ Explore Machine Learning (M1) and Deep Learning (M2) for faults detection using 
 └── README.md                     # Project documentation
 ```
 
-## Features (@@@@@@@@@@)
+## Features
 
 - **Data Pipeline**: Complete ETL pipeline from raw data to model-ready features
+- **Machine Learning**: Scikit-learn model with configurable architecture
 - **Neural Network**: TensorFlow/Keras deep learning model with configurable architecture
-- **Web Interface**: Flask-based web application for making predictions
 - **Artifact Management**: Serialized models and preprocessors for deployment
 - **Evaluation Metrics**: Comprehensive model performance analysis
 
@@ -71,7 +71,7 @@ All parameters settings are configured in `config/params.yaml`.
 
 M1 (Machine Learning - Random Forest) and M2 (Deep Learning - 1D-CNN WDCNN-style)
 
-## Artifacts (@@@@@@@@@@)
+## Artifacts (@@@@@@@@@@ todo)
 
 The training process generates the following files:
 
@@ -83,7 +83,7 @@ In the `artifacts/` directory:
 - `[features]_scaler.joblib`: Standard scaler for feature normalization
 - `[target]_one_hot_encoder.joblib`: One-hot encoder for target labels
 
-## Metrics (@@@@@@@@@@)
+## Metrics (@@@@@@@@@@ todo)
 
 Model performance metrics are saved to:
 - `metrics/training.json`: Training history and validation metrics

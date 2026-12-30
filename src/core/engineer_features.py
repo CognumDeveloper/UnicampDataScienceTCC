@@ -3,6 +3,8 @@ import logging
 import hashlib
 import json
 import time
+
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -94,7 +96,9 @@ def main():
     logger.info("starting feature engineering")
 
     preprocess_directory = Path(params["preprocess_data"]["preprocess_directory"])
+    
     processed_directory =  Path(params["features"]["processed_directory"])
+    shutil.rmtree(processed_directory)
 
     meta = pd.read_parquet(preprocess_directory / "meta.parquet").reset_index(drop=True)
     X_raw = np.load(preprocess_directory / "X.npy")
