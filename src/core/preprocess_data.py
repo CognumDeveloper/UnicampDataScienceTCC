@@ -3,7 +3,6 @@ import logging
 import hashlib 
 import json
 
-import os
 import shutil
 from pathlib import Path
 
@@ -41,7 +40,7 @@ def make_windows(x, size, overlap):
 
 def build_dataset(meta_files):
     
-    matlab_directory = params["load_data"]["dataset_directory"]
+    matlab_directory = params["infra"]["raw_directory"]
     
     sensor = params["build_data"]["sensor"]
     window_size = params["build_data"]["size"]
@@ -83,7 +82,10 @@ def main() -> None:
 
     logger.info("Starting dataset preprocessing")
 
-    preprocess_directory = Path(params["preprocess_data"]["preprocess_directory"])
+    preprocess_directory = Path(params["infra"]["preprocess_directory"])
+
+    metrics_directory = Path(params["infra"]["metrics_directory"])
+    metrics_directory.mkdir(parents=True, exist_ok=True)
     
     if preprocess_directory.exists():
         shutil.rmtree(preprocess_directory)
@@ -94,13 +96,9 @@ def main() -> None:
 
     # Load data
 
-    metadata_directory = params["load_data"]["metadata_directory"]
-    metadata_file = params["load_data"]["metadata_file"]
-    metadata_filepath = os.path.join(metadata_directory, metadata_file)
-    
     frequency = params["build_data"]["frequency"]
     
-    meta_files = pd.read_csv(metadata_filepath)
+    meta_files = pd.read_csv(Path(params["infra"]["raw_directory"]) / "cwru_metadata.csv")
     meta_files = meta_files[meta_files.fs % frequency == 0]
 
     # Build dataset
@@ -162,6 +160,7 @@ def main() -> None:
 
     audit_rows = []
     test_hashes = {}    # (scheme, test hash) -> seed, to detect repeated partitions
+    norm_rows = []
 
     for seed in seeds:
 
@@ -198,9 +197,13 @@ def main() -> None:
             seed_directory = preprocess_directory / scheme / f"seed_{seed}"
             seed_directory.mkdir(parents=True, exist_ok=True)
 
-            norm = {"mu": float(X[idx_train].mean(dtype=np.float64)),
+            norm = {"scheme": scheme, 
+                    "seed": seed,
+                    "mu": float(X[idx_train].mean(dtype=np.float64)),
                     "sigma": float(X[idx_train].std(dtype=np.float64))}
             (seed_directory / "norm.json").write_text(json.dumps(norm, indent=1))
+
+            norm_rows.append(norm)
 
             np.save(seed_directory / "idx_train.npy", idx_train)
             np.save(seed_directory / "idx_test.npy", idx_test)
@@ -210,13 +213,16 @@ def main() -> None:
                 logger.warning(f"{scheme}: seeds {test_hashes[(scheme, h)]} and {seed} produced the same test set")
             test_hashes[(scheme, h)] = seed
 
+    # Summary of normalization
+    (metrics_directory / "normalizations_summary.json").write_text(json.dumps(norm_rows, indent=1))
+
     # Table with leakage per scheme/seed (mean ± std computed)
-    pd.DataFrame(audit_rows).to_csv(preprocess_directory / "audit_summary.csv", index=False)
+    pd.DataFrame(audit_rows).to_csv(metrics_directory / "audit_splits_summary.csv", index=False)
 
     # Summary of audit_split
     final_text = "".join(audit_summary)
     if final_text.strip():
-        filepath = preprocess_directory / "audit_summary.txt"
+        filepath = metrics_directory / "audit_splits_summary.txt"
         with open(filepath, "w", encoding="utf-8") as file:
             file.write(final_text)
 

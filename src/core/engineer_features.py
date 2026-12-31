@@ -95,14 +95,16 @@ def main():
 
     logger.info("starting feature engineering")
 
-    preprocess_directory = Path(params["preprocess_data"]["preprocess_directory"])
+    preprocess_directory = Path(params["infra"]["preprocess_directory"])
     
-    processed_directory =  Path(params["features"]["processed_directory"])
+    processed_directory =  Path(params["infra"]["processed_directory"])
 
     if processed_directory.exists():
         shutil.rmtree(processed_directory)
 
     processed_directory.mkdir(parents=True)
+
+    metrics_directory = Path(params["infra"]["metrics_directory"])
 
     meta = pd.read_parquet(preprocess_directory / "meta.parquet").reset_index(drop=True)
     X_raw = np.load(preprocess_directory / "X.npy")
@@ -127,10 +129,10 @@ def main():
                 f"[{scheme} seed={seed}] fit={m['n_fit']} val={m['n_val']} test={m['n_test']} "
                 f"classes={m['classes']}  ({time.time() - t0:.1f}s)")
 
-    (processed_directory / "manifests.json").write_text(json.dumps(manifests, indent=1))
+    (metrics_directory / "features_manifests.json").write_text(json.dumps(manifests, indent=1))
     
     if summary:
-        filepath = processed_directory / "feature_summary.csv"
+        filepath = metrics_directory / "features_summary.csv"
         df = pd.DataFrame(summary)
         df.to_csv(filepath, index=False)
 

@@ -14,7 +14,7 @@ Explore Machine Learning (M1) and Deep Learning (M2) for faults detection using 
 │   ├── processed/                # Feature-engineered data
 │   └── raw/                      # Raw dataset and metadata
 ├── logs/                         # Application logs
-├── metrics/                      # Model performance metrics
+├── metrics/                      # Metrics of the whole pipeline
 ├── models/                       # Trained model
 ├── src/                          # Source code modules
 │   ├── core/                     # Main scripts
@@ -104,8 +104,11 @@ python -m src.core.preprocess_data
 # 3. Attribute engineering step for M1 (Random Forest) and M2 (1D-CNN WDCNN-style), from the SAME source
 python -m src.core.engineer_features
 
-# 4. Training and evaluation of M1 (Random Forest + features) and M2 (1D-CNN on the raw signal) in E1-E4
+# 4. Training  M1 (Random Forest + features) and M2 (1D-CNN on the raw signal) in E1-E4
 python -m src.core.train_models
+
+# 5. Evaluate Models in E1-E4
+python -m src.core.evaluate_models
 ```
 
 ### Docker

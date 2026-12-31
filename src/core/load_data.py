@@ -229,9 +229,9 @@ def create_metadata_table(filelist) -> pd.DataFrame:
 
 def main() -> None:
 
-    dataset_directory = params["load_data"]["dataset_directory"]
+    raw_directory = Path(params["infra"]["raw_directory"])
 
-    logger.info(f"Download started into directory: {dataset_directory}")
+    logger.info(f"Download started into directory: {raw_directory}")
 
     # Download dataset
 
@@ -239,25 +239,20 @@ def main() -> None:
 
     for file in files.keys():
         if test_active_link(files[file], file):
-            download_file(files[file], file, dataset_directory)
+            download_file(files[file], file, raw_directory)
     
     logger.info("Download completed!")
 
     # Create metadata files
 
-    metadata_directory = Path(params["load_data"]["metadata_directory"])
-
-    metadata_file = params["load_data"]["metadata_file"]
-
-    logger.info(f"Create metadata file {metadata_file} started into directory: {metadata_directory}")
+    logger.info(f"Create metadata file started into directory: {raw_directory}")
     
     extension = "*.mat"
-    files = [file for file in metadata_directory.glob(extension) if file.is_file()]
+    files = [file for file in raw_directory.glob(extension) if file.is_file()]
 
     if files:
-        filepath = os.path.join(metadata_directory, metadata_file)
         df_metadata = create_metadata_table(files)
-        df_metadata.to_csv(filepath, index=False)
+        df_metadata.to_csv(raw_directory / "cwru_metadata.csv", index=False)
 
         logger.info("Create metadata completed!")
     else:
