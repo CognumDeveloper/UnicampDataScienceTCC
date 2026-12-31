@@ -2,7 +2,6 @@ general:
   
   load_data:
     dataset_url: "https://engineering.case.edu/sites/default/files"
-    metadata_file: ""
 
   build_data:
     sensor: "_DE_time" # "_DE_time", "_FE_time" or "_BA_time""

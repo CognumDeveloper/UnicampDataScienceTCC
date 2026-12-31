@@ -138,7 +138,7 @@ def audit_split(meta, idx_train, idx_test, size, scheme, seed=None):
     2) If a path that should be clean exhibits a leak (it does not interrupt processing)
     3) Paths that leak by design are treated as "expected"
     4) Returns a dictionary containing the fractions and text of analises, to be saved in the 
-       audit_summary.csv and audit_summary.txt files
+       audit_splits_summary.csv and audit_splits_summary.txt files
     """
 
     audit_analise = []

@@ -105,6 +105,7 @@ def main():
     processed_directory.mkdir(parents=True)
 
     metrics_directory = Path(params["infra"]["metrics_directory"])
+    metrics_directory.mkdir(parents=True, exist_ok=True)
 
     meta = pd.read_parquet(preprocess_directory / "meta.parquet").reset_index(drop=True)
     X_raw = np.load(preprocess_directory / "X.npy")

@@ -2,7 +2,7 @@
 Avaliação de M1 (Random Forest + atributos) e M2 (1D-CNN no sinal bruto) em E1-E4.
 
 Lê os recursos gravados por train_models.py (artifacts/<esquema>/seed_<s>/<modelo>/predictions.npz
-e run.json) e a auditoria de vazamento de preprocess_data.py (audit_summary.csv). As métricas são
+e training.json) e a auditoria de vazamento de preprocess_data.py (audit_splits_summary.csv). As métricas são
 calculadas aqui, a partir das probabilidades, nunca durante o treino.
 
 Grava em metrics/:
@@ -76,7 +76,7 @@ PLOT_STYLE = {
 def load_runs(artifacts_directory: Path, schemes, models, seeds) -> tuple[list[dict], list[str]]:
 
     """
-    Lê predictions.npz e run.json de cada combinação esperada. Devolve as execuções encontradas e a
+    Lê predictions.npz e training.json de cada combinação esperada. Devolve as execuções encontradas e a
     lista das ausentes.
     """
 
@@ -85,7 +85,7 @@ def load_runs(artifacts_directory: Path, schemes, models, seeds) -> tuple[list[d
         for seed in seeds:
             for model in models:
                 directory = artifacts_directory / scheme / f"seed_{seed}" / model
-                if not (directory / "run.json").exists() or not (directory / "predictions.npz").exists():
+                if not (directory / "training.json").exists() or not (directory / "predictions.npz").exists():
                     missing.append(f"{scheme} {model} seed={seed}")
                     logger.warning(f"[{scheme} {model} seed={seed}] run not found in {directory}")
                     continue
@@ -139,13 +139,13 @@ def check_runs(runs: list[dict]) -> list[dict]:
     return consistent
 
 
-def load_audit(preprocess_directory: Path) -> pd.DataFrame | None:
+def load_audit(dir: Path) -> pd.DataFrame | None:
 
     """
-    Lê o vazamento por esquema e semente medido em preprocess_data.py (audit_summary.csv).
+    Lê o vazamento por esquema e semente medido em preprocess_data.py (audit_splits_summary.csv).
     """
 
-    filepath = preprocess_directory / "audit_summary.csv"
+    filepath = dir / "audit_splits_summary.csv"
     if not filepath.exists():
         logger.warning(f"{filepath} not found, leakage columns will be omitted")
         return None
@@ -551,15 +551,11 @@ def main():
     logger.info("starting model evaluation")
 
     artifacts_directory = Path(params["infra"]["artifacts_directory"])
+
     metrics_directory = Path(params["infra"]["metrics_directory"])
-    preprocess_directory = Path(params["infra"]["preprocess_directory"])
+    metrics_directory.mkdir(parents=True)
 
     schemes, seeds, models = params["train"]["schemes"], params["train"]["seeds"], params["train"]["models"]
-
-    if metrics_directory.exists():
-        shutil.rmtree(metrics_directory)
-
-    metrics_directory.mkdir(parents=True)
 
     runs, missing = load_runs(artifacts_directory, schemes, models, seeds)
     expected = len(schemes) * len(seeds) * len(models)
@@ -573,7 +569,7 @@ def main():
     discarded = [f"{s} {m} seed={d} (discarded: invalid or inconsistent)" for s in schemes for d in seeds for m in models
                  if f"{s} {m} seed={d}" not in found and f"{s} {m} seed={d}" not in missing]
 
-    audit = load_audit(preprocess_directory)
+    audit = load_audit(metrics_directory)
     df, confusions, classes = score_runs(runs, audit)
 
     # Performance

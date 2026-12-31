@@ -188,6 +188,7 @@ def main():
     models_directory.mkdir(parents=True, exist_ok=True)
 
     metrics_directory = Path(params["infra"]["metrics_directory"])
+    metrics_directory.mkdir(parents=True, exist_ok=True)
 
     schemes, seeds, models = params["train"]["schemes"], params["train"]["seeds"], params["train"]["models"]
 
@@ -199,7 +200,7 @@ def main():
             inputs = load_inputs(processed_directory, scheme, seed, models)
 
             if inputs is None:
-                summary += [{"scheme": scheme, "model": m, "seed": seed, "status": "inputs error"} for m in pending]
+                summary += [{"scheme": scheme, "model": m, "seed": seed, "status": "inputs error"} for m in models]
                 continue
 
             for model in models:
@@ -209,7 +210,6 @@ def main():
                 logger.info(f"[{scheme} {model} seed={seed}] trained in {row['seconds']}s "
                             f"(fit={row['n_fit']} val={row['n_val']} test={row['n_test']})")
 
-    # Keeps the status of the runs from previous executions (the latest status of each run prevails)
     filepath = metrics_directory / "train_summary.csv"
     df = pd.DataFrame(summary)
     df.to_csv(filepath, index=False)
