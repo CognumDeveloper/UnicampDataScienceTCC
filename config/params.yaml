@@ -52,5 +52,5 @@ general:
     processed_directory: "data/processed"
     artifacts_directory: "artifacts"
     metrics_directory: "metrics"
-    models_directory: "models"
+    experiments_directory: "experiments"
     logs_directory: "logs"

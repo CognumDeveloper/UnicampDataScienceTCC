@@ -73,7 +73,7 @@ PLOT_STYLE = {
 
 
 # --------------------------------------------------------------------------- leitura e conferência
-def load_runs(artifacts_directory: Path, schemes, models, seeds) -> tuple[list[dict], list[str]]:
+def load_runs(experiments_directory: Path, schemes, models, seeds) -> tuple[list[dict], list[str]]:
 
     """
     Lê predictions.npz e training.json de cada combinação esperada. Devolve as execuções encontradas e a
@@ -84,7 +84,7 @@ def load_runs(artifacts_directory: Path, schemes, models, seeds) -> tuple[list[d
     for scheme in schemes:
         for seed in seeds:
             for model in models:
-                directory = artifacts_directory / scheme / f"seed_{seed}" / model
+                directory = experiments_directory / scheme / f"seed_{seed}" / model
                 if not (directory / "training.json").exists() or not (directory / "predictions.npz").exists():
                     missing.append(f"{scheme} {model} seed={seed}")
                     logger.warning(f"[{scheme} {model} seed={seed}] run not found in {directory}")
@@ -550,14 +550,14 @@ def main():
 
     logger.info("starting model evaluation")
 
-    artifacts_directory = Path(params["infra"]["artifacts_directory"])
+    experiments_directory = Path(params["infra"]["artifacts_directory"])
 
     metrics_directory = Path(params["infra"]["metrics_directory"])
-    metrics_directory.mkdir(parents=True)
-
+    metrics_directory.mkdir(parents=True, exist_ok=True)
+    
     schemes, seeds, models = params["train"]["schemes"], params["train"]["seeds"], params["train"]["models"]
 
-    runs, missing = load_runs(artifacts_directory, schemes, models, seeds)
+    runs, missing = load_runs(experiments_directory, schemes, models, seeds)
     expected = len(schemes) * len(seeds) * len(models)
 
     runs = check_runs(runs)

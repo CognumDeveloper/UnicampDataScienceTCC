@@ -126,14 +126,11 @@ def load_inputs(processed_directory: Path, scheme: str, seed: int, models: list[
     return inputs
 
 
-def train_model(model: str, scheme: str, seed: int, inputs: dict, artifacts_directory: Path, models_directory: Path) -> dict:
+def train_model(model, scheme, seed, inputs, artifacts_directory, experiments_directory):
 
-    """
-    Treina um modelo, prediz o teste e grava predictions.npz, training.json e o modelo treinado.
-    Devolve uma linha-resumo da execução.
-    """
-
-    run_directory = artifacts_directory / scheme / f"seed_{seed}" / model
+    bundle_directory = artifacts_directory / scheme / f"seed_{seed}" / model
+    run_directory = experiments_directory / scheme / f"seed_{seed}" / model
+    bundle_directory.mkdir(parents=True)
     run_directory.mkdir(parents=True)
 
     cfg = params[PARAMS_KEY[model]]
@@ -143,28 +140,34 @@ def train_model(model: str, scheme: str, seed: int, inputs: dict, artifacts_dire
     proba, trained, info = RUNNERS[model](n_classes=n_classes, seed=seed, cfg=cfg, **inputs[model]["kwargs"])
     seconds = round(time.time() - t0, 1)
 
-    if "feature_names" in inputs[model]:
-        info["feature_names"] = inputs[model]["feature_names"]
-
+    # Experimento: só serve à avaliação
     np.savez_compressed(run_directory / "predictions.npz", test_idx=inputs["idx_test"],
                         y_true=inputs["y_test"], proba=proba, classes=np.array(inputs["classes"], dtype=str))
 
-    model_directory = models_directory / scheme / f"seed_{seed}"
-    model_directory.mkdir(parents=True, exist_ok=True)
-    model_file = save_model(model, trained, model_directory)
-
-    record = {
-        "scheme": scheme, "model": model, "seed": seed, "classes": inputs["classes"],
-        **inputs["sizes"], "hash_test": inputs["hash_test"], "seconds": seconds,
-        "model_file": model_file, "params": cfg, "versions": library_versions(), "info": info,
-    }
+    record = {"scheme": scheme, "model": model, "seed": seed, **inputs["sizes"], "seconds": seconds, "info": info}
     (run_directory / "training.json").write_text(json.dumps(record, indent=1))
 
-    if model == "M2":
-        release_m2()
+    # Produção: modelo + tudo o que a inferência precisa
+    model_file = save_model(model, trained, bundle_directory)
 
-    return {"scheme": scheme, "model": model, "seed": seed, "status": "ok", "seconds": seconds,
-            **inputs["sizes"]}
+    card = {
+        "model": model, "scheme": scheme, "seed": seed, "model_file": model_file,
+        "classes": inputs["classes"],
+        "preprocessing": {
+            "sensor": params["build_data"]["sensor"], "frequency": params["build_data"]["frequency"],
+            "window_size": params["build_data"]["size"], "normalization": inputs["norm"],
+        },
+        "hyperparameters": cfg,
+        "lineage": {**inputs["hashes"], **inputs["sizes"]},
+        "versions": {"python": platform.python_version(), **library_versions()},
+    }
+    if model == "M1":
+        card["features"] = {"n_bands": params["m1_random_forest"]["n_bands"],
+                            "names": inputs["M1"]["feature_names"]}
+    else:
+        card["input_shape"] = [params["build_data"]["size"], 1]
+
+    (bundle_directory / "model_card.json").write_text(json.dumps(card, indent=1))
 
 
 def main():
