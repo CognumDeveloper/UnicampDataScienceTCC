@@ -2,6 +2,7 @@ import logging
 
 import hashlib
 import json
+import platform
 import time
 
 import shutil
@@ -80,7 +81,7 @@ def check_inputs(scheme: str, seed: int, split: dict, manifest: dict, m1: dict |
     return ok
 
 
-def load_inputs(processed_directory: Path, scheme: str, seed: int, models: list[str]) -> dict | None:
+def load_inputs(processed_directory: Path, preprocess_directory: Path, scheme: str, seed: int, models: list[str]) -> dict | None:
 
     """
     Lê os recursos de um esquema e semente e monta, por modelo, os argumentos do treino.
@@ -90,6 +91,7 @@ def load_inputs(processed_directory: Path, scheme: str, seed: int, models: list[
     directory = processed_directory / scheme / f"seed_{seed}"
 
     try:
+        norm = json.loads((preprocess_directory / scheme / f"seed_{seed}" / "norm.json").read_text())
         manifest = json.loads((directory / "manifest.json").read_text())
         with np.load(directory / "split.npz") as z:
             split = {k: z[k] for k in z.files}
@@ -112,7 +114,8 @@ def load_inputs(processed_directory: Path, scheme: str, seed: int, models: list[
         "classes": [str(c) for c in split["classes"]],
         "idx_test": split["idx_test"],
         "y_test": split["y_test"],
-        "hash_test": manifest["hash_test"],
+        "norm": {"mu": norm["mu"], "sigma": norm["sigma"]},
+        "hashes": {k: manifest[k] for k in ("hash_fit", "hash_val", "hash_test")},
         "sizes": {"n_fit": len(split["idx_fit"]), "n_val": len(split["idx_val"]), "n_test": len(split["idx_test"])},
     }
 
@@ -140,11 +143,14 @@ def train_model(model, scheme, seed, inputs, artifacts_directory, experiments_di
     proba, trained, info = RUNNERS[model](n_classes=n_classes, seed=seed, cfg=cfg, **inputs[model]["kwargs"])
     seconds = round(time.time() - t0, 1)
 
+    if "feature_names" in inputs[model]:
+        info["feature_names"] = inputs[model]["feature_names"]
+
     # Experimento: só serve à avaliação
     np.savez_compressed(run_directory / "predictions.npz", test_idx=inputs["idx_test"],
                         y_true=inputs["y_test"], proba=proba, classes=np.array(inputs["classes"], dtype=str))
 
-    record = {"scheme": scheme, "model": model, "seed": seed, **inputs["sizes"], "seconds": seconds, "info": info}
+    record = {"scheme": scheme, "model": model, "seed": seed, "classes": inputs["classes"], **inputs["sizes"], "seconds": seconds, "info": info}
     (run_directory / "training.json").write_text(json.dumps(record, indent=1))
 
     # Produção: modelo + tudo o que a inferência precisa
@@ -169,12 +175,20 @@ def train_model(model, scheme, seed, inputs, artifacts_directory, experiments_di
 
     (bundle_directory / "model_card.json").write_text(json.dumps(card, indent=1))
 
+    if model == "M2":
+        release_m2()
+
+    return {"scheme": scheme, "model": model, "seed": seed, "status": "ok", "seconds": seconds,
+            **inputs["sizes"]}
+
 
 def main():
 
     logger.info("Starting models training")
 
     processed_directory = Path(params["infra"]["processed_directory"])
+
+    preprocess_directory = Path(params["infra"]["preprocess_directory"])
     
     artifacts_directory = Path(params["infra"]["artifacts_directory"])
 
@@ -183,12 +197,12 @@ def main():
 
     artifacts_directory.mkdir(parents=True, exist_ok=True)
 
-    models_directory = Path(params["infra"]["models_directory"])
+    experiments_directory = Path(params["infra"]["experiments_directory"])
 
-    if models_directory.exists():
-        shutil.rmtree(models_directory)
+    if experiments_directory.exists():
+        shutil.rmtree(experiments_directory)
 
-    models_directory.mkdir(parents=True, exist_ok=True)
+    experiments_directory.mkdir(parents=True, exist_ok=True)
 
     metrics_directory = Path(params["infra"]["metrics_directory"])
     metrics_directory.mkdir(parents=True, exist_ok=True)
@@ -200,14 +214,14 @@ def main():
     for scheme in schemes:
         for seed in seeds:
 
-            inputs = load_inputs(processed_directory, scheme, seed, models)
+            inputs = load_inputs(processed_directory, preprocess_directory, scheme, seed, models)
 
             if inputs is None:
                 summary += [{"scheme": scheme, "model": m, "seed": seed, "status": "inputs error"} for m in models]
                 continue
 
             for model in models:
-                row = train_model(model, scheme, seed, inputs, artifacts_directory, models_directory)
+                row = train_model(model, scheme, seed, inputs, artifacts_directory, experiments_directory)
                 summary.append(row)
 
                 logger.info(f"[{scheme} {model} seed={seed}] trained in {row['seconds']}s "

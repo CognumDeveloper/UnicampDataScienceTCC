@@ -13,7 +13,7 @@ Grava em metrics/:
   confusion/                matrizes de confusão por esquema e modelo (soma entre sementes e normalizada)
   degradation.csv           queda de desempenho em relação ao E1, por modelo (H1) e entre modelos (H2)
   model_comparison.csv      M2 contra M1 por esquema, com teste t pareado entre as sementes
-  training_summary.csv      tempo, melhor época e parâmetros de cada execução
+  training_diagnostics.csv  tempo, melhor época e parâmetros de cada execução
   m1_feature_importance.csv importância dos atributos do Random Forest
   *.png                     figuras (desempenho, matrizes de confusão, curvas de treino, importâncias)
   evaluation_summary.txt    resumo legível com avisos (execuções ausentes ou inconsistentes)
@@ -29,7 +29,6 @@ Observações para a leitura dos resultados:
 import logging
 
 import json
-import shutil
 from pathlib import Path
 
 import numpy as np
@@ -90,7 +89,7 @@ def load_runs(experiments_directory: Path, schemes, models, seeds) -> tuple[list
                     logger.warning(f"[{scheme} {model} seed={seed}] run not found in {directory}")
                     continue
 
-                record = json.loads((directory / "run.json").read_text())
+                record = json.loads((directory / "training.json").read_text())
                 with np.load(directory / "predictions.npz") as z:
                     prediction = {k: z[k] for k in z.files}
 
@@ -550,7 +549,7 @@ def main():
 
     logger.info("starting model evaluation")
 
-    experiments_directory = Path(params["infra"]["artifacts_directory"])
+    experiments_directory = Path(params["infra"]["experiments_directory"])
 
     metrics_directory = Path(params["infra"]["metrics_directory"])
     metrics_directory.mkdir(parents=True, exist_ok=True)
@@ -595,7 +594,7 @@ def main():
     # Training diagnostics
     training = df[["scheme", "model", "seed", "n_fit", "n_val", "n_test", "seconds", "best_epoch", "epochs_run", "n_params"]].copy()
     training[["best_epoch", "epochs_run", "n_params"]] = training[["best_epoch", "epochs_run", "n_params"]].astype("Int64")
-    training.to_csv(metrics_directory / "training_summary.csv", index=False)
+    training.to_csv(metrics_directory / "training_diagnostics.csv", index=False)
 
     importance = importance_table(runs, schemes)
     if not importance.empty:
