@@ -36,7 +36,6 @@ Thumbs.db
 # Project specifics
 artifacts
 data
-logs
-metrics
 experiments
 logs
+metrics
